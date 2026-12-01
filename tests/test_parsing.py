@@ -1,7 +1,10 @@
+import email.message
 import json
 import re
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 from agent_usage import accounts, providers
 
@@ -35,6 +38,15 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(window["used"], 46.0)
         with self.assertRaises(RuntimeError):
             providers.parse_image_headers({"x-codex-active-limit": "premium"})
+
+    def test_image_limit_reads_headers_when_exhausted(self):
+        headers = email.message.Message()
+        for key, value in {"x-codex-active-limit": "imagegen_premium", "x-codex-primary-window-minutes": "1440",
+                           "x-codex-primary-used-percent": "100", "x-codex-primary-reset-at": "1796114048"}.items():
+            headers[key] = value
+        error = urllib.error.HTTPError("https://chatgpt.com", 429, "Too Many Requests", headers, None)
+        with mock.patch.object(providers.urllib.request, "urlopen", side_effect=error):
+            self.assertEqual(providers.codex_image_limit({})["used"], 100.0)
 
     def test_claude_usage_skips_null_windows_and_adds_scoped(self):
         windows = providers.parse_claude_usage({"five_hour": None, "seven_day": {"utilization": 78.0, "resets_at": "2026-11-29T00:59:59+00:00"},

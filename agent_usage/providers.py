@@ -130,14 +130,14 @@ def parse_image_headers(headers):
 
 
 def codex_image_limit(headers):
-    # 빈 프롬프트는 서버가 400 으로 거절해 이미지를 만들지 않으면서 이미지 한도 헤더만 돌려준다.
+    # 빈 프롬프트는 서버가 400(한도 소진 시 429)으로 거절해 이미지를 만들지 않으면서 이미지 한도 헤더만 돌려준다.
     request = urllib.request.Request(f"https://chatgpt.com/backend-api/codex/images/generations", data=b'{"prompt":""}', method="POST",
                                      headers={"User-Agent": "agent-usage", "Content-Type": "application/json", **headers})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             raise RuntimeError(t("이미지 한도 조회가 예상과 달리 성공했습니다: {v0}", v0=response.status))
     except urllib.error.HTTPError as error:
-        if error.code != 400:
+        if error.code not in (400, 429):
             raise RuntimeError(f"HTTP {error.code}: images/generations") from error
         return parse_image_headers(error.headers)
 
