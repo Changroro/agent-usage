@@ -22,7 +22,8 @@ A floating desktop widget for Linux that shows how much of your AI coding agent 
 - The bubbles and the top bar show the shortest limit (usually 5 hours) first. When it runs out, or when the weekly limit runs out, they switch to the weekly limit, marked with `W`.
 - Polls every 5 minutes by default. The last values are cached, so they show right away after a restart. When a usage API rate-limits you, the widget waits 5 to 30 minutes and keeps showing the last value.
 - Optional desktop alerts, off by default: when a limit crosses the threshold you set with a slider (50–100%), when it runs out, and when it resets. Each alert fires once per limit until it resets.
-- Settings for language, used or remaining display, top bar icons, showing all accounts, refresh interval, start on login, alerts and which agents to show.
+- Settings for language, used or remaining display, top bar icons, showing all accounts, character, refresh interval, start on login, alerts and which agents to show.
+- Optional character instead of the orb: import a [Clawd on Desk](https://github.com/rullerzhou-afk/clawd-on-desk) theme zip or a Codex Pet zip in settings. It changes with your usage: normal, refreshing, near the limit, limit used up, login needed, error. See [docs/characters.md](docs/characters.md).
 - Values fill in smoothly when they change, and rows slide open.
 
 **Codex**
@@ -60,7 +61,7 @@ Then sign in to the agents you use with their own CLI (`codex login`, `claude`, 
 | Drag the bubble | Move it. The fan and the open panel follow, and the position is remembered |
 | Click an agent bubble | Open that agent's detail panel |
 | Right-click the bubble | Show all, settings, refresh, quit |
-| Gear icon in the panel | Settings: display, refresh interval, start on login, agents and accounts |
+| Gear icon in the panel | Settings: display, character, refresh interval, start on login, agents and accounts |
 
 `agent-usage --open` also opens the panel right away. The language follows the system, and `AGENT_USAGE_LANGUAGE=ko` or `en` overrides it.
 

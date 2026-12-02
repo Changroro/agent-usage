@@ -19,14 +19,14 @@ gi.require_version("PangoCairo", "1.0")
 gi.require_version("Notify", "0.7")
 from gi.repository import AyatanaAppIndicator3, Gdk, GdkPixbuf, GLib, Gtk, Notify, Pango, PangoCairo
 
-from . import accounts, alerts, cache, i18n, providers
+from . import accounts, alerts, cache, characters, i18n, providers
 from .i18n import t
 
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
 AUTOSTART = Path.home() / ".config" / "autostart" / "agent-usage.desktop"
 REFRESH_CHOICES = (2, 5, 10, 15, 30)
 DEFAULT_SETTINGS = {"refresh_minutes": 5, "display": "used", "agents": ["codex", "claude", "antigravity"], "indicators": True, "language": "system",
-                    "alerts": False, "alert_threshold": 90, "all_accounts": False}
+                    "alerts": False, "alert_threshold": 90, "all_accounts": False, "character": characters.ORB}
 TWEEN_SECONDS = 0.5
 ORB_FPS = 30
 REVEAL_MS = 220
@@ -371,6 +371,9 @@ class Bubble(Gtk.Window):
         self.connect("configure-event", self.moved)
         self.menu = self.make_menu()
         self.orb = load_orb(self.SIZE * self.get_scale_factor())
+        self.view = None
+        self.character = None
+        self.mood = "normal"
         GLib.timeout_add(1000 // ORB_FPS, self.tick)
         saved = app.state.get("bubble")
         if not saved:
@@ -382,12 +385,45 @@ class Bubble(Gtk.Window):
         self.show_all()
 
     def draw(self, _widget, context):
+        if self.view:
+            context.set_operator(cairo.OPERATOR_SOURCE)
+            context.set_source_rgba(0, 0, 0, 0)
+            context.paint()
+            return False
         draw_orb(context, self.SIZE, GLib.get_monotonic_time() / 1e6, self.orb)
 
     def tick(self):
-        if self.get_visible():
+        if self.get_visible() and not self.view:
             self.queue_draw()
         return True
+
+    def show_character(self, character):
+        """character 가 None 이면 오브로 돌아간다. 캐릭터는 투명 웹뷰에 그린다(clawd 테마의 CSS 애니메이션 SVG 때문)."""
+        if self.get_child():
+            self.remove(self.get_child())
+        self.view = None
+        self.character = character
+        if character:
+            gi.require_version("WebKit2", "4.1")
+            from gi.repository import WebKit2
+            self.view = WebKit2.WebView(settings=WebKit2.Settings(enable_javascript=False, allow_file_access_from_file_urls=True))
+            self.view.set_background_color(Gdk.RGBA(red=0, green=0, blue=0, alpha=0))
+            # 웹뷰가 누르기·끌기를 먹지 않게 위에 덮어 창으로 넘긴다.
+            cover = Gtk.EventBox(above_child=True, visible_window=False)
+            cover.add(self.view)
+            self.add(cover)
+            cover.show_all()
+            self.load_page()
+        self.queue_draw()
+
+    def set_mood(self, mood):
+        if mood != self.mood:
+            self.mood = mood
+            self.load_page()
+
+    def load_page(self):
+        if self.view:
+            self.view.load_html(characters.page(self.character, self.mood, self.SIZE), self.character["folder"].as_uri() + "/")
 
     def press(self, _widget, event):
         if event.button == 1:
@@ -722,6 +758,7 @@ class App:
         self.motion = 0
         self.fan = Fan(self)
         self.bubble = Bubble(self)
+        self.apply_character()
         self.timer = None
         self.schedule()
         self.refresh()
@@ -1013,6 +1050,7 @@ class App:
     def render(self, *_args):
         # GLib.idle_add 로도 불린다. True 를 돌려주면 끝없이 다시 그려 클릭이 먹지 않는다.
         self.update_indicators()
+        self.bubble.set_mood(self.mood())
         if not self.window.get_visible():
             return False
         for child in self.body.get_children():
@@ -1364,6 +1402,7 @@ class App:
         outer.pack_start(self.choice_row(t("사용량 표시"), "display", (("used", t("사용률")), ("remaining", t("남은 양")))), False, False, 0)
         outer.pack_start(self.switch_row(t("상단바 아이콘"), self.settings["indicators"], lambda on: self.change("indicators", on)), False, False, 0)
         outer.pack_start(self.switch_row(t("모든 계정 표시"), self.settings["all_accounts"], lambda on: self.change("all_accounts", on)), False, False, 0)
+        outer.pack_start(self.character_rows(manager), False, False, 0)
         outer.pack_start(self.separator(), False, False, 0)
         outer.pack_start(label(t("동작"), "title"), False, False, 0)
         outer.pack_start(self.choice_row(t("갱신 주기"), "refresh_minutes", tuple((minutes, t("{v0}분", v0=minutes)) for minutes in REFRESH_CHOICES)), False, False, 0)
@@ -1460,6 +1499,8 @@ class App:
             GLib.idle_add(lambda: self.open_settings() or False)
         elif name == "refresh_minutes":
             self.schedule()
+        elif name == "character":
+            self.apply_character()
         elif name == "display":
             GLib.idle_add(lambda: self.settings_window and self.open_settings() or False)
         self.apply_display()
@@ -1515,6 +1556,95 @@ class App:
             accounts.remove_account(self.state, account["id"])
             manager.destroy()
             self.refresh()
+
+    # 캐릭터
+
+    def mood(self):
+        items = []
+        for _provider, account, _badge in self.fan_items():
+            report = account and self.reports.get(self.key(account))
+            if report:
+                top = headline(report) if report["status"] == "ok" else None
+                items.append((report["status"], top["used"] if top else None))
+        return characters.mood(items, self.loading, self.settings["alert_threshold"])
+
+    def apply_character(self):
+        name = self.settings["character"]
+        try:
+            self.bubble.show_character(None if name == characters.ORB else characters.load(characters.CHARACTERS_DIR / name))
+        except (ValueError, ImportError, OSError) as error:
+            self.bubble.show_character(None)
+            Notify.Notification.new("agent-usage", t("캐릭터를 불러오지 못해 오브로 표시합니다: {v0}", v0=error), None).show()
+
+    def character_rows(self, manager):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        good, broken = characters.installed()
+        current = self.settings["character"] if self.settings["character"] in good else characters.ORB
+        row = Gtk.Box(spacing=8)
+        row.pack_start(label(t("캐릭터")), True, True, 0)
+        remove = Gtk.Button(label=t("삭제"), sensitive=current != characters.ORB)
+        remove.get_style_context().add_class("pill")
+        remove.connect("clicked", lambda *_args: self.remove_character(manager, self.settings["character"]))
+        row.pack_end(remove, False, False, 0)
+        add = Gtk.Button(label=t("zip 가져오기"))
+        add.get_style_context().add_class("pill")
+        add.connect("clicked", lambda *_args: self.import_character(manager))
+        row.pack_end(add, False, False, 0)
+        combo = Gtk.ComboBoxText()
+        combo.append(characters.ORB, t("오브"))
+        for name, character in good.items():
+            combo.append(name, character["name"])
+        combo.set_active_id(current)
+        combo.connect("changed", lambda combo: (self.change("character", combo.get_active_id()),
+                                                remove.set_sensitive(combo.get_active_id() != characters.ORB)))
+        row.pack_end(combo, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        for name, reason in broken.items():
+            box.pack_start(label(t("캐릭터 {v0} 를 쓸 수 없습니다: {v1}", v0=name, v1=reason), "warning", "small"), False, False, 0)
+        return box
+
+    def import_character(self, manager):
+        dialog = Gtk.FileChooserDialog(title=t("캐릭터 zip 가져오기"), transient_for=manager, action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons(t("취소"), Gtk.ResponseType.CANCEL, t("가져오기"), Gtk.ResponseType.OK)
+        zips = Gtk.FileFilter()
+        zips.set_name("zip")
+        zips.add_pattern("*.zip")
+        dialog.add_filter(zips)
+        answer, path = dialog.run(), dialog.get_filename()
+        dialog.destroy()
+        if answer != Gtk.ResponseType.OK or not path:
+            return
+        try:
+            # shortcut: 메인 스레드에서 푼다. 최대 160MB 라 잠깐 멈출 수 있고, 느리다는 말이 나오면 스레드로 옮긴다.
+            name = characters.import_zip(path)
+        except (ValueError, OSError) as error:
+            self.show_error(manager, t("캐릭터를 가져오지 못했습니다"), str(error))
+            return
+        self.change("character", name)
+        self.open_settings()
+
+    def remove_character(self, manager, name):
+        dialog = Gtk.MessageDialog(transient_for=manager, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.OK_CANCEL,
+                                   text=t("이 캐릭터를 지울까요?"))
+        dialog.format_secondary_text(name)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        answer = dialog.run()
+        dialog.destroy()
+        if answer != Gtk.ResponseType.OK:
+            return
+        try:
+            characters.remove(name)
+        except (ValueError, OSError) as error:
+            self.show_error(manager, t("캐릭터를 지우지 못했습니다"), str(error))
+            return
+        self.change("character", characters.ORB)
+        self.open_settings()
+
+    def show_error(self, parent, title, detail):
+        dialog = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK, text=title)
+        dialog.format_secondary_text(detail)
+        dialog.run()
+        dialog.destroy()
 
 
 def main():
