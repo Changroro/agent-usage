@@ -76,10 +76,6 @@ curl -fsSL https://raw.githubusercontent.com/Changroro/agent-usage/main/install.
 
 이미지 한도는 빈 프롬프트로 이미지 생성을 요청해서 받은 거절 응답의 헤더로 읽습니다. 서버가 거절하므로 이미지는 만들어지지 않습니다.
 
-### CLIProxyAPI 쿨다운 자동 해제 (선택)
-
-[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)는 Codex가 한도 초과(429)를 돌려주면 안내받은 초기화 시각까지 그 계정을 잠급니다. 그 사이 리셋권을 쓰거나 OpenAI가 한도를 초기화해도 프록시는 모릅니다. `~/.config/agent-usage/cliproxy.json`에 관리 키를 넣으면(`{"base_url": "http://127.0.0.1:8317", "management_key": "..."}`, 환경 변수 `CLIPROXY_BASE_URL`·`CLIPROXY_MANAGEMENT_KEY`도 됨), 위젯이 조회할 때 OpenAI 기준으로 한도가 남은 계정을 프록시가 아직 100%로 알고 있으면 `reset-quota`로 풀어 줍니다. 설정이 없으면 아무것도 하지 않습니다.
-
 ## 개발
 
 ```bash

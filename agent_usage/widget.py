@@ -19,7 +19,7 @@ gi.require_version("PangoCairo", "1.0")
 gi.require_version("Notify", "0.7")
 from gi.repository import AyatanaAppIndicator3, Gdk, GdkPixbuf, GLib, Gtk, Notify, Pango, PangoCairo
 
-from . import accounts, alerts, cache, cliproxy, i18n, providers
+from . import accounts, alerts, cache, i18n, providers
 from .i18n import t
 
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
@@ -697,7 +697,6 @@ class App:
         i18n.set_language(self.settings["language"])
         self.apply_display()
         self.reports, self.backoff, self.sent = cache.load()
-        self.released = {}
         Notify.init("agent-usage")
         try:
             self.accounts = accounts.list_accounts(self.state)
@@ -780,15 +779,6 @@ class App:
             GLib.idle_add(self.finish, None, None, str(error))
             return
         GLib.idle_add(self.finish, found, reports, None)
-        open_emails = {account["email"] for account in found
-                       if account["provider"] == "codex" and account["email"] and reports[self.key(account)].get("blocked") is False}
-        try:
-            released = cliproxy.release(open_emails, self.released)
-        except Exception as error:
-            GLib.idle_add(self.notify, t("CLIProxy 쿨다운 해제 실패: {v0}", v0=error))
-            return
-        if released:
-            GLib.idle_add(self.notify, t("CLIProxy 쿨다운 해제: {v0}", v0=", ".join(released)))
 
     def finish(self, found, reports, error):
         self.loading = False
