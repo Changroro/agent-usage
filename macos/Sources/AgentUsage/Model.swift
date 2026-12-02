@@ -7,6 +7,28 @@ struct Payload: Decodable {
     let selected: [String: String]
     let language: String
     let refresh_minutes: Int
+    let characters: CharacterList
+    let character: CharacterPayload?
+}
+
+struct CharacterList: Decodable {
+    let current: String
+    let installed: [CharacterItem]
+    let broken: [String: String]
+}
+
+struct CharacterItem: Decodable {
+    let id: String
+    let name: String
+}
+
+/// 고른 캐릭터의 상태별 페이지. loading_mood 는 조회 중일 때 쓸 상태다.
+struct CharacterPayload: Decodable {
+    let id: String
+    let folder: String
+    let mood: String
+    let loading_mood: String
+    let pages: [String: String]
 }
 
 struct Account: Decodable, Identifiable {
@@ -170,6 +192,7 @@ final class Store: ObservableObject {
     func refresh(force: Bool = false) {
         if loading { return }
         loading = true
+        onChange()
         Backend.run(["usage"] + (force ? ["--force"] : [])) { result in
             self.loading = false
             switch result {

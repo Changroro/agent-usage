@@ -18,12 +18,12 @@ final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// 오브 창의 마우스 처리. 조금 움직이면 끌기, 아니면 클릭이다. 안에 든 그림(OrbView)은 마우스를 받지 않는다.
+/// 오브 창의 마우스 처리. 조금 움직이면 끌기, 아니면 클릭이다. 안에 든 그림(OrbView, CharacterView)은 마우스를 받지 않는다.
 final class DragView: NSView {
     var onClick: () -> Void = {}
     var onMove: () -> Void = {}
     var onDrop: () -> Void = {}
-    var menu_: NSMenu?
+    var makeMenu: () -> NSMenu = { NSMenu() }
     private var start: NSPoint?
     private var origin = NSPoint.zero
     private var dragging = false
@@ -53,7 +53,7 @@ final class DragView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        if let menu_ { NSMenu.popUpContextMenu(menu_, with: event, for: self) }
+        NSMenu.popUpContextMenu(makeMenu(), with: event, for: self)
     }
 }
 
@@ -75,22 +75,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: FloatingPanel!
     var timer: Timer?
     var openPanelOnLoad = false
+    var drag: DragView!
+    var figure: NSView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let size = Self.orbSize
         orb = FloatingPanel(size: NSSize(width: size, height: size))
-        let drag = DragView(frame: NSRect(x: 0, y: 0, width: size, height: size))
-        drag.addSubview(OrbView(frame: drag.bounds))
+        drag = DragView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        figure = OrbView(frame: drag.bounds)
+        drag.addSubview(figure)
         drag.onClick = { [weak self] in self?.toggleFan() }
         drag.onMove = { [weak self] in self?.follow() }
         drag.onDrop = { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set([orb.frame.origin.x, orb.frame.origin.y], forKey: "orbOrigin")
         }
-        let menu = NSMenu()
-        menu.addItem(withTitle: L("새로고침", "Refresh"), action: #selector(refreshNow), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L("종료", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        drag.menu_ = menu
+        drag.makeMenu = { [unowned self] in makeMenu() }
         orb.contentView = drag
         if let saved = UserDefaults.standard.array(forKey: "orbOrigin") as? [CGFloat], saved.count == 2 {
             orb.setFrameOrigin(NSPoint(x: saved[0], y: saved[1]))
@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.onChange = { [weak self] in
             guard let self else { return }
             layoutFan()
+            updateFigure()
             if openPanelOnLoad, let first = store.providers.first {
                 openPanelOnLoad = false
                 togglePanel(first)
@@ -126,19 +127,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggleFan()
         }
         if let folder = ProcessInfo.processInfo.environment["AGENT_USAGE_SNAPSHOT"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.snapshot(folder) }
+            // 두 번 떠서 비교하면 애니메이션이 도는지 알 수 있다.
+            for (delay, tag) in [(10.0, "1"), (10.6, "2")] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.snapshot(folder, tag: tag) }
+            }
         }
     }
 
     /// 화면 기록 권한 없이 렌더링을 확인하려고 각 창을 창 서버가 합성한 그대로 PNG 로 저장한다. 개발용이다.
-    func snapshot(_ folder: String) {
+    func snapshot(_ folder: String, tag: String) {
+        (figure as? CharacterView)?.snapshot(to: URL(fileURLWithPath: folder).appendingPathComponent("character-\(tag).png"))
         for (name, window) in [("orb", orb!), ("fan", fan!), ("panel", panel!)] where window.isVisible {
             guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { continue }
-            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(tag).png"))
         }
     }
 
     @objc func refreshNow() { store.refresh(force: true) }
+
+    /// 캐릭터를 골랐으면 지금 상태의 페이지를, 아니면 오브를 그린다.
+    func updateFigure() {
+        guard let character = store.payload?.character else {
+            if !(figure is OrbView) { swapFigure(OrbView(frame: drag.bounds)) }
+            return
+        }
+        if !(figure is CharacterView) { swapFigure(CharacterView(frame: drag.bounds)) }
+        let mood = store.loading ? character.loading_mood : character.mood
+        guard let page = character.pages[mood] ?? character.pages["normal"] else { return }
+        (figure as! CharacterView).show(page, folder: URL(fileURLWithPath: character.folder, isDirectory: true))
+    }
+
+    func swapFigure(_ view: NSView) {
+        figure.removeFromSuperview()
+        figure = view
+        drag.addSubview(view)
+    }
+
+    // 오른쪽 클릭 메뉴. 캐릭터 목록이 바뀌므로 열 때마다 새로 만든다.
+    func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: L("새로고침", "Refresh"), action: #selector(refreshNow), keyEquivalent: "").target = self
+        let list = NSMenu()
+        let current = store.payload?.characters.current ?? "orb"
+        let choices = [("orb", L("오브", "Orb"))] + (store.payload?.characters.installed.map { ($0.id, $0.name) } ?? [])
+        for (id, name) in choices {
+            let item = list.addItem(withTitle: name, action: #selector(chooseCharacter(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            item.state = id == current ? .on : .off
+        }
+        for (id, reason) in (store.payload?.characters.broken ?? [:]).sorted(by: { $0.key < $1.key }) {
+            list.addItem(withTitle: "\(id): \(reason)", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        list.addItem(.separator())
+        list.addItem(withTitle: L("zip 가져오기…", "Import zip…"), action: #selector(importCharacter), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("캐릭터", "Character"), action: nil, keyEquivalent: "").submenu = list
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("종료", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        return menu
+    }
+
+    @objc func chooseCharacter(_ item: NSMenuItem) {
+        characterCommand(["character", "set", item.representedObject as! String])
+    }
+
+    @objc func importCharacter() {
+        let open = NSOpenPanel()
+        open.allowedContentTypes = [.zip]
+        NSApp.activate(ignoringOtherApps: true)
+        guard open.runModal() == .OK, let url = open.url else { return }
+        characterCommand(["character", "import", url.path])
+    }
+
+    func characterCommand(_ arguments: [String]) {
+        Backend.run(arguments) { [weak self] result in
+            if case .failure(let error) = result {
+                let alert = NSAlert()
+                alert.messageText = L("캐릭터를 바꾸지 못했습니다", "Could not change the character")
+                alert.informativeText = error.localizedDescription
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+            self?.store.refresh()
+        }
+    }
 
     var orbCenter: NSPoint { NSPoint(x: orb.frame.midX, y: orb.frame.midY) }
 

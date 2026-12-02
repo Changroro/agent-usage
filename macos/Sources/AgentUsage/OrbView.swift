@@ -31,6 +31,11 @@ final class OrbView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    // 캐릭터로 바꿔 끼우면 빠지므로 타이머도 같이 멈춘다.
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview == nil { timer?.invalidate() }
+    }
+
     /// (지금 원소, 다음 원소, 다음 원소 비율 0~1). 한 원소에 머문 뒤 부드럽게 넘어간다.
     static func elementMix(_ seconds: Double) -> (Int, Int, Double) {
         let span = hold + change

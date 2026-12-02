@@ -8,11 +8,6 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 from xml.etree import ElementTree
 
-import gi
-
-gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import GdkPixbuf
-
 from . import accounts
 from .i18n import t
 
@@ -247,11 +242,28 @@ def load_pet(folder):
     if not isinstance(sheet, str) or Path(sheet).suffix.lower() not in (".png", ".webp"):
         raise ValueError(t("pet.json 의 spritesheetPath 는 .png 나 .webp 여야 합니다."))
     sheet = asset(folder, sheet)
-    info = GdkPixbuf.Pixbuf.get_file_info(str(folder / sheet))
-    if info[0] is None or (info[1], info[2]) != PET_SHEETS[version]:
+    if image_size(folder / sheet) != PET_SHEETS[version]:
         raise ValueError(t("스프라이트 시트 크기가 {v0}x{v1} 이어야 합니다.", v0=PET_SHEETS[version][0], v1=PET_SHEETS[version][1]))
     return {"kind": "pet", "folder": folder, "name": display_name(data.get("displayName"), folder.name), "sheet": sheet,
             "size": PET_SHEETS[version]}
+
+
+def image_size(path):
+    """PNG·WebP 헤더에서 (너비, 높이). 모르는 형식이면 None. GTK 가 없는 맥에서도 쓰려고 직접 읽는다."""
+    with open(path, "rb") as file:
+        head = file.read(30)
+    if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+        return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    if len(head) == 30 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        chunk = head[12:16]
+        if chunk == b"VP8 ":
+            return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+        if chunk == b"VP8L":
+            bits = int.from_bytes(head[21:25], "little")
+            return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+        if chunk == b"VP8X":
+            return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+    return None
 
 
 def installed(root=CHARACTERS_DIR):

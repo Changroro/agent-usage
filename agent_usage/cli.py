@@ -3,6 +3,8 @@
 python -m agent_usage.cli usage [--force]       사용량을 한 줄 JSON 으로 출력
 python -m agent_usage.cli select PROVIDER ID     부채꼴·패널에 보여 줄 계정 선택
 python -m agent_usage.cli consume ID CREDIT      Codex 리셋권 1회 사용 (실제로 사용량을 쓴다)
+python -m agent_usage.cli character set ID|orb     오브 자리에 그릴 캐릭터 선택
+python -m agent_usage.cli character import ZIP     캐릭터 zip 을 가져와 선택
 python -m agent_usage.cli login PROVIDER [--account ID] [--label NAME]
     {"url": ...} 와 {"done": bool, "message": ...} 를 줄마다 출력한다. stdin 한 줄은 로그인 코드로 넘긴다.
 """
@@ -14,9 +16,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from . import accounts, cache, i18n, providers
+from . import accounts, cache, characters, i18n, providers
 
 DEFAULT_REFRESH_MINUTES = 5
+DEFAULT_ALERT_THRESHOLD = 90
+CHARACTER_SIZE = 72
 
 
 def encode(value):
@@ -66,7 +70,45 @@ def usage(force):
         report = fresh[key]
         rows.append({**account, "report": {**report, "headline": providers.headline(report) if report["status"] == "ok" else None}})
     emit({"accounts": rows, "selected": state["selected"], "language": i18n.LANGUAGE,
-          "refresh_minutes": settings.get("refresh_minutes", DEFAULT_REFRESH_MINUTES)})
+          "refresh_minutes": settings.get("refresh_minutes", DEFAULT_REFRESH_MINUTES), **character_payload(state, found, fresh)})
+
+
+def character_payload(state, found, reports):
+    """설치된 캐릭터 목록과, 고른 캐릭터의 상태별 페이지. 맥 부채꼴처럼 에이전트마다 고른 계정 하나로 상태를 정한다."""
+    good, broken = characters.installed()
+    current = state.get("settings", {}).get("character", characters.ORB)
+    payload = {"characters": {"current": current if current in good else characters.ORB,
+                              "installed": [{"id": name, "name": item["name"]} for name, item in good.items()], "broken": broken}}
+    if current not in good:
+        return payload
+    items = []
+    for provider in accounts.PROVIDERS:
+        mine = [account for account in found if account["provider"] == provider]
+        account = next((item for item in mine if item["id"] == state["selected"].get(provider)), mine[0] if mine else None)
+        report = account and reports.get((provider, account["id"]))
+        if report:
+            top = providers.headline(report) if report["status"] == "ok" else None
+            items.append((report["status"], top["used"] if top else None))
+    threshold = state.get("settings", {}).get("alert_threshold", DEFAULT_ALERT_THRESHOLD)
+    character = good[current]
+    payload["character"] = {"id": current, "folder": str(character["folder"]),
+                            "mood": characters.mood(items, False, threshold), "loading_mood": characters.mood(items, True, threshold),
+                            "pages": {name: characters.page(character, name, CHARACTER_SIZE) for name in characters.MOODS}}
+    return payload
+
+
+def set_character(name):
+    state = load()
+    if name != characters.ORB and name not in characters.installed()[0]:
+        raise ValueError(f"unknown character: {name}")
+    state.setdefault("settings", {})["character"] = name
+    accounts.save_state(state)
+    emit({"ok": True})
+
+
+def import_character(path):
+    name = characters.import_zip(path)
+    set_character(name)
 
 
 def select(provider, account_id):
@@ -106,6 +148,9 @@ def main(argv=None):
     command = commands.add_parser("consume")
     command.add_argument("account")
     command.add_argument("credit")
+    command = commands.add_parser("character")
+    command.add_argument("action", choices=("set", "import"))
+    command.add_argument("value")
     command = commands.add_parser("login")
     command.add_argument("provider", choices=accounts.PROVIDERS)
     command.add_argument("--account")
@@ -116,6 +161,8 @@ def main(argv=None):
             usage(args.force)
         elif args.command == "select":
             select(args.provider, args.account)
+        elif args.command == "character":
+            (set_character if args.action == "set" else import_character)(args.value)
         elif args.command == "consume":
             consume(args.account, args.credit)
         else:

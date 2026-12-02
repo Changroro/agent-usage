@@ -124,6 +124,25 @@ class CharacterTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.import_files({"pet.json": json.dumps({"spritesheetPath": "s.png"}), "s.png": sheet.read_bytes()})
 
+    def test_image_size_reads_png_and_webp_headers(self):
+        folder = Path(self.tmp.name)
+        GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 1536, 1872).savev(str(folder / "s.png"), "png", [], [])
+        riff = lambda chunk, payload: b"RIFF" + b"\0" * 4 + b"WEBP" + chunk + b"\0" * 4 + payload
+        samples = {
+            "s.png": None,
+            "lossy.webp": riff(b"VP8 ", b"\0" * 3 + b"\x9d\x01\x2a" + (1536).to_bytes(2, "little") + (2288).to_bytes(2, "little")),
+            "lossless.webp": riff(b"VP8L", b"\x2f" + (1535 | 2287 << 14).to_bytes(4, "little") + b"\0" * 8),
+            "extended.webp": riff(b"VP8X", b"\0" * 4 + (1535).to_bytes(3, "little") + (2287).to_bytes(3, "little")),
+        }
+        for name, data in samples.items():
+            if data:
+                (folder / name).write_bytes(data)
+        self.assertEqual(characters.image_size(folder / "s.png"), (1536, 1872))
+        for name in ("lossy.webp", "lossless.webp", "extended.webp"):
+            self.assertEqual(characters.image_size(folder / name), (1536, 2288), name)
+        (folder / "x.gif").write_bytes(b"GIF89a" + b"\0" * 30)
+        self.assertIsNone(characters.image_size(folder / "x.gif"))
+
     def test_remove_only_inside_root(self):
         self.import_files({"theme.json": theme(), "assets/idle.svg": SVG}, "c.zip")
         for name in ("orb", "..", ".", "missing", "c/../.."):

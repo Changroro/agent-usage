@@ -15,21 +15,43 @@ REPORT = {"status": "ok", "plan": "Max 5x", "windows": [providers.window("5h", 4
 
 
 class UsageTest(unittest.TestCase):
-    def test_usage_prints_reports_with_headline(self):
+    def usage(self, state, setup=lambda root: None):
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(cli.cache.save, "__defaults__", (Path(folder) / "reports.json",)), \
                 mock.patch.object(cli.cache.load, "__defaults__", (Path(folder) / "reports.json",)), \
-                mock.patch.object(cli.accounts, "load_state", return_value={"accounts": [], "selected": {}}), \
+                mock.patch.object(cli.characters.installed, "__defaults__", (Path(folder) / "characters",)), \
+                mock.patch.object(cli.accounts, "load_state", return_value=state), \
                 mock.patch.object(cli.accounts, "list_accounts", return_value=[ACCOUNT]), \
                 mock.patch.object(providers, "fetch", return_value=REPORT):
+            setup(Path(folder) / "characters")
             out = io.StringIO()
             with redirect_stdout(out):
                 cli.usage(force=True)
-        payload = json.loads(out.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_usage_prints_reports_with_headline(self):
+        payload = self.usage({"accounts": [], "selected": {}})
         report = payload["accounts"][0]["report"]
         self.assertEqual(report["status"], "ok")
         self.assertEqual(report["headline"]["seconds"], providers.WEEK)
         self.assertIsInstance(report["windows"][0]["reset_at"], str)
+        self.assertEqual(payload["characters"]["current"], "orb")
+        self.assertNotIn("character", payload)
+
+    def test_chosen_character_gets_a_page_per_mood(self):
+        def install(root):
+            (root / "cat" / "assets").mkdir(parents=True)
+            (root / "cat" / "theme.json").write_text(json.dumps({"name": "Cat", "states": {"idle": ["idle.svg"], "sleeping": ["sleep.svg"]}}))
+            for name in ("idle.svg", "sleep.svg"):
+                (root / "cat" / "assets" / name).write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')
+
+        payload = self.usage({"accounts": [], "selected": {}, "settings": {"character": "cat"}}, install)
+        self.assertEqual(payload["characters"]["installed"], [{"id": "cat", "name": "Cat"}])
+        character = payload["character"]
+        # 주간 한도 100% 라서 소진 상태이고, 조회 중이어도 더 나쁜 소진이 이긴다.
+        self.assertEqual((character["mood"], character["loading_mood"]), ("exhausted", "exhausted"))
+        self.assertIn("assets/sleep.svg", character["pages"]["exhausted"])
+        self.assertIn("assets/idle.svg", character["pages"]["refreshing"])
 
 
 class ClaudeKeychainTest(unittest.TestCase):
