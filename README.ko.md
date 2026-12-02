@@ -2,115 +2,130 @@
 
 [English](README.md)
 
-AI 코딩 에이전트의 사용량을 화면에 떠 있는 동그라미로 보여 주는 리눅스·macOS 위젯입니다. 각 에이전트의 로컬 로그인 정보를 바로 읽어서 프록시가 필요 없습니다.
+AI 코딩 에이전트(Codex, Claude, Antigravity)의 사용량을 바탕화면에 띄워 두는 리눅스·macOS 위젯. 각 에이전트의 로컬 로그인 정보를 직접 읽으며 프록시가 필요 없다.
 
-**지원 에이전트: 현재 Codex, Claude, Antigravity만 지원합니다.**
-
-| 떠 있는 동그라미 | 사용량 패널 |
-|---|---|
-| ![부채꼴로 펼친 동그라미](docs/screenshots/fan.png) | ![Codex를 펼친 사용량 패널](docs/screenshots/panel.png) |
+![agent-usage](docs/banner.jpg)
 
 ## 기능
 
-**공통**
+### 캐릭터
 
-- 항상 위에 떠 있는 에너지 오브가 천천히 돌며 색이 은은하게 바뀝니다. 누르면 에이전트별 동그라미가 부채꼴로 펼쳐지고, 위에 사용률과 초기화까지 남은 시간이 표시됩니다.
-- 에이전트 동그라미를 누르면 모든 사용량 한도와 요금제 이름이 담긴 상세 패널이 열립니다.
-- 에이전트마다 계정을 여러 개 등록할 수 있습니다. 계정 추가나 다시 로그인을 누르면 브라우저에서 로그인 페이지가 열립니다.
-- 설정의 *모든 계정 표시*를 켜면 부채꼴에 계정마다 동그라미가 하나씩 나오고 계정 번호가 붙습니다. 항목이 많으면 오브를 둘러싸며, 화면 구석에서는 남은 공간 안에 넓게 펼쳐집니다.
-- 상단바에도 에이전트별 사용률이 표시됩니다.
-- 동그라미와 상단바는 가장 짧은 한도(보통 5시간)를 먼저 보여 줍니다. 그 한도를 다 썼거나 주간 한도를 다 쓰면 주간 한도로 바뀌고 `주`·`주간` 표시가 붙습니다.
-- 기본 5분마다 갱신합니다. 마지막 값을 저장해서 다시 켜도 바로 보여 줍니다. 사용량 API가 요청이 잦다고 거절하면 5분에서 30분까지 쉬면서 마지막 값을 보여 줍니다.
-- 데스크톱 알림(기본 꺼짐): 드래그바로 고른 기준선(50~100%)을 넘을 때, 한도를 다 썼을 때, 그 한도가 초기화됐을 때 알립니다. 같은 알림은 초기화 전까지 한 번만 옵니다.
-- 설정 창은 일반, 캐릭터, 사용량·알림, 에이전트와 계정 탭으로 나뉩니다. 언어, 로그인 시 자동 실행, 상단바 아이콘, 갱신 주기, 상태별 미리보기가 있는 캐릭터 카드, 크기(48–200pt), 투명도, 항상 위, 사용한 양/남은 양 표시, 모든 계정 표시, 알림, 보여 줄 에이전트를 고를 수 있습니다.
-- 오브 대신 캐릭터를 쓸 수 있습니다(선택). 설정에서 [Clawd on Desk](https://github.com/rullerzhou-afk/clawd-on-desk) 테마 zip이나 Codex Pet zip을 가져오면, 평상시·새로고침 중·한도 임박·한도 소진·로그인 필요·오류에 따라 모습이 바뀝니다. 형식은 [docs/characters.md](docs/characters.md)에 있습니다.
-- 값이 바뀌면 이어서 차오르고, 행은 미끄러지듯 펼쳐집니다.
+- [Clawd on Desk](https://github.com/rullerzhou-afk/clawd-on-desk) 테마 zip, Codex Pet zip 가져오기. 설정의 *zip 가져오기* 버튼 또는 끌어 놓기.
+- 사용량에 따른 모습 변화: 평상시, 새로고침 중, 한도 임박, 한도 소진, 로그인 필요, 오류. 여러 계정 중 가장 나쁜 상태 기준.
+- 크기 48–200pt, 투명도 30–100%, 항상 위 표시 설정.
+- 기본값은 오브. 팩 형식은 [docs/characters.md](docs/characters.md).
 
-**Codex**
+![바탕화면의 캐릭터와 펼친 부채꼴](docs/screenshots/ko/hero.png)
 
-- 5시간·주간 한도와, 계정에 있으면 모델별 추가 한도.
-- 리셋권: 남은 장수, 만료가 빠른 순으로 장마다 만료일과 *사용* 버튼. 쓸 리셋권을 직접 고릅니다. **사용은 그 리셋권을 실제로 씁니다.** 누르면 확인 창이 먼저 뜨고 기본 선택은 취소입니다.
-- 이미지 생성 24시간 한도. 부채꼴 동그라미 안쪽의 얇은 링으로도 보입니다.
+<sub>그림의 캐릭터는 Clawd Alive 테마(Allan Oliveira Miraballes, CC BY-NC-SA 4.0). Clawd 캐릭터의 권리는 Anthropic에 있다.</sub>
 
-**Claude**
+### 부채꼴과 사용량 패널
 
-- 5시간·주간 한도.
-- Opus, Sonnet 같은 모델별 주간 한도.
+- 캐릭터 클릭 시 에이전트 아이콘이 부채꼴로 펼쳐지고, 각 아이콘 위에 사용률과 초기화까지 남은 시간 표시.
+- 가장 짧은 한도(보통 5시간) 우선 표시. 그 한도나 주간 한도가 소진되면 주간 한도로 전환.
+- 아이콘 클릭 시 상세 패널: 모든 한도와 요금제.
 
-**Antigravity**
+| 에이전트 | 표시 항목 |
+|---|---|
+| Codex | 5시간·주간 한도, 모델별 추가 한도, 이미지 생성 24시간 한도, 리셋권(남은 장수·만료일·사용) |
+| Claude | 5시간·주간 한도, 모델별 주간 한도 |
+| Antigravity | 모델 그룹별 5시간·주간 한도 |
 
-- 모델 그룹별 5시간·주간 한도.
+리셋권 *사용*은 실제로 리셋권을 소모한다. 확인 창의 기본 선택은 취소.
+
+![Codex를 펼친 사용량 패널](docs/screenshots/ko/panel.png)
+
+### 설정 창
+
+캐릭터 오른쪽 클릭 → *설정*, 또는 패널의 톱니바퀴.
+
+| 탭 | 항목 |
+|---|---|
+| 일반 | 언어, 로그인 시 자동 실행, 상단바 아이콘, 갱신 주기 |
+| 캐릭터 | 상태별 미리보기, 캐릭터 카드(선택·삭제), zip 가져오기·끌어 놓기, 폴더 열기, 크기, 투명도, 항상 위 |
+| 사용량·알림 | 사용한 양/남은 양 표시, 모든 계정 표시, 알림, 기준선(한도 임박 기준 겸용) |
+| 에이전트와 계정 | 에이전트 켜기·끄기, 계정 추가·다시 로그인·이름 변경·삭제 |
+
+![설정 창의 캐릭터 탭](docs/screenshots/ko/settings-character.png)
+
+| 일반 | 사용량·알림 | 에이전트와 계정 |
+|---|---|---|
+| ![일반 탭](docs/screenshots/ko/settings-general.png) | ![사용량·알림 탭](docs/screenshots/ko/settings-usage.png) | ![에이전트와 계정 탭](docs/screenshots/ko/settings-agents.png) |
+
+### 그 밖
+
+- 에이전트마다 여러 계정 등록. *모든 계정 표시*를 켜면 계정마다 아이콘 하나.
+- 기본 5분 주기 갱신. 마지막 값을 저장해 재실행 직후에도 표시. 사용량 API가 429를 돌려주면 5분에서 30분까지 대기.
+- 데스크톱 알림(기본 꺼짐): 기준선 초과, 한도 소진, 한도 초기화. 같은 알림은 초기화 전까지 한 번.
+- 상단바 사용률 표시(리눅스).
 
 ## 설치
 
 ### 리눅스
 
-Ubuntu 24.04 GNOME X11에서 확인했습니다.
+Ubuntu 24.04 GNOME X11에서 확인.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Changroro/agent-usage/main/install.sh | bash
 ```
 
-필요한 시스템 패키지를 설치하고(없는 게 있으면 sudo 비밀번호를 묻습니다), 위젯을 `~/.local/share/agent-usage`에 넣고, `agent-usage` 명령과 앱 메뉴 항목을 만듭니다. 같은 줄을 다시 실행하면 업데이트됩니다. 지우려면 `bash` 뒤에 `-s -- --uninstall`을 붙입니다.
+필요한 시스템 패키지 설치(sudo 비밀번호 요청 가능), `~/.local/share/agent-usage`에 설치, `agent-usage` 명령과 앱 메뉴 항목 생성. 같은 명령으로 업데이트, `bash -s -- --uninstall`로 삭제.
 
-그다음 쓰는 에이전트에 각 CLI로 로그인하고(`codex login`, `claude`, `agy`) `agent-usage`를 실행합니다. 계속 켜 두려면 설정에서 *로그인 시 자동 실행*을 켭니다.
+사용할 에이전트에 각 CLI로 로그인(`codex login`, `claude`, `agy`)한 뒤 `agent-usage` 실행. 계속 켜 두려면 설정의 *로그인 시 자동 실행*.
 
 ### macOS
 
-Apple Silicon, macOS 14 이상용입니다(macOS 27에서 확인). 앱은 Swift로 만든 떠 있는 동그라미이고, 사용량 조회는 리눅스와 같은 Python 코어를 [uv](https://docs.astral.sh/uv/)로 실행합니다. Python은 uv가 알아서 받습니다.
+Apple Silicon, macOS 14 이상(macOS 27에서 확인). 화면은 Swift 앱, 사용량 조회는 리눅스와 같은 Python 코어를 [uv](https://docs.astral.sh/uv/)로 실행.
 
-1. uv를 설치합니다: `brew install uv`
-2. [최신 릴리스](https://github.com/Changroro/agent-usage/releases/latest)에서 `agent-usage-macos-arm64.zip`을 받아 풀고, `Agent Usage.app`을 `응용 프로그램` 폴더로 옮깁니다.
-3. 개발자 서명이 없는 앱이라 처음 열면 macOS가 막습니다. 한 번 열어 본 뒤 *시스템 설정 → 개인정보 보호 및 보안*에서 *그래도 열기*를 누릅니다. 터미널에서는 `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` 뒤에 열어도 됩니다.
-4. 쓰는 에이전트에 로그인해 둡니다(`codex login`, Claude Code, `agy`). Claude 자격증명은 Claude Code처럼 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다.
+1. `brew install uv`
+2. [최신 릴리스](https://github.com/Changroro/agent-usage/releases/latest)의 `agent-usage-macos-arm64.zip`을 풀어 `Agent Usage.app`을 응용 프로그램 폴더로 이동.
+3. 공증되지 않은 앱이라 첫 실행이 차단됨. *시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기*, 또는 `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` 후 실행.
+4. 사용할 에이전트에 로그인(`codex login`, Claude Code, `agy`). Claude 자격 증명은 키체인 항목 `Claude Code-credentials`를 먼저 읽고, 없을 때만 `~/.claude/.credentials.json`을 읽음.
 
-소스에서 빌드하려면 Xcode(또는 Command Line Tools)와 uv가 필요합니다.
+소스 빌드에는 Xcode(또는 Command Line Tools)와 uv가 필요하다.
 
 ```bash
 macos/build.sh                       # macos/build/Agent Usage.app 생성(ad-hoc 서명)
-open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 부채꼴과 패널도 바로 열림
+open "macos/build/Agent Usage.app"   # --args --open: 부채꼴과 패널을 연 채로 시작
 ```
 
-캐릭터, 설정 창(동그라미 오른쪽 클릭 또는 패널의 톱니바퀴), 크기·투명도, 로그인 시 자동 실행은 맥에서도 됩니다. 맥에서 아직 안 되는 것:
+macOS에서 지원하지 않는 기능:
 
 - 데스크톱 알림
 - 상단바 아이콘
 - 오른쪽 클릭 메뉴의 *전체 보기*
-- Antigravity 계정 추가(맥 키체인은 계정별로 나눌 수 없음)
-- Claude 계정 추가·다시 로그인은 `claude` CLI가 설치돼 있을 때만 됨
+- Antigravity 계정 추가(맥 키체인을 계정별로 분리할 수 없음)
+- `claude` CLI가 없을 때의 Claude 계정 추가·다시 로그인
 
 ## 사용법
 
 | 조작 | 결과 |
 |---|---|
-| 동그라미 누르기 | 에이전트 동그라미가 부채꼴로 펼쳐짐, 다시 누르면 접힘 |
-| 동그라미 끌기 | 위치 이동. 부채꼴과 열린 패널이 따라오고 위치는 저장됨 |
-| 에이전트 동그라미 누르기 | 그 에이전트 상세 패널 |
-| 동그라미 오른쪽 클릭 | 전체 보기, 설정, 새로고침, 종료 |
-| 패널의 톱니바퀴 | 설정: 일반, 캐릭터, 사용량·알림, 에이전트와 계정 |
+| 캐릭터 클릭 | 부채꼴 펼침·접기 |
+| 캐릭터 끌기 | 위치 이동. 부채꼴과 열린 패널이 함께 이동하고 위치 저장 |
+| 에이전트 아이콘 클릭 | 해당 에이전트 상세 패널 |
+| 캐릭터 오른쪽 클릭 | 전체 보기, 설정, 새로고침, 종료 |
 
-`agent-usage --open`으로 실행하면 패널도 바로 열립니다. 언어는 시스템 언어를 따르고 `AGENT_USAGE_LANGUAGE=ko` 또는 `en`으로 바꿀 수 있습니다.
+`agent-usage --open`으로 실행하면 패널을 연 채로 시작한다. 언어는 시스템 언어를 따르며 `AGENT_USAGE_LANGUAGE=ko` 또는 `en`으로 지정할 수 있다.
 
-## 데이터를 읽는 곳
+## 데이터 출처
 
 | 에이전트 | 계정 | 사용량 |
 |---|---|---|
-| Codex | `~/.codex`, 여기서 추가한 계정(`CODEX_HOME`) | `wham/usage`, 리셋권 API, 이미지 한도 헤더 |
-| Claude | `~/.claude`(맥은 키체인), 여기서 추가한 계정(`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
-| Antigravity | 시스템 키링 계정, 여기서 추가한 계정(별도 `HOME`, 파일 토큰 저장) | `agy -p /usage` |
+| Codex | `~/.codex`, 위젯에서 추가한 계정(`CODEX_HOME`) | `wham/usage`, 리셋권 API, 이미지 한도 헤더 |
+| Claude | `~/.claude`(macOS는 키체인), 위젯에서 추가한 계정(`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
+| Antigravity | 시스템 키링 계정, 위젯에서 추가한 계정(별도 `HOME`, 파일 토큰 저장) | `agy -p /usage` |
 
-토큰은 각 에이전트의 공식 API로만 보냅니다. 위젯은 토큰을 직접 갱신하지 않고 각 CLI에 맡깁니다. 추가한 계정과 동그라미 위치는 `~/.config/agent-usage/`에 저장됩니다.
-
-이미지 한도는 빈 프롬프트로 이미지 생성을 요청해서 받은 거절 응답의 헤더로 읽습니다. 서버가 거절하므로 이미지는 만들어지지 않습니다.
+- 토큰은 각 에이전트의 공식 API로만 전송. 토큰 갱신은 각 CLI가 담당.
+- 계정, 설정, 캐릭터는 `~/.config/agent-usage/`에 저장.
+- 이미지 한도는 빈 프롬프트 이미지 요청의 거절 응답 헤더로 확인. 서버가 거절하므로 이미지는 생성되지 않음.
 
 ## 개발
 
 ```bash
 python3 -m unittest discover -s tests
-AGENT_USAGE_LANGUAGE=en ./scripts/screenshots.py   # README 스크린샷을 예시 데이터로 다시 생성
+for l in ko en; do AGENT_USAGE_LANGUAGE=$l ./scripts/screenshots.py; done   # README 스크린샷을 예시 데이터로 다시 생성
 ```
-
-에이전트 아이콘은 [LobeHub Icons](https://github.com/lobehub/lobe-icons)(MIT, `assets/LobeHub-LICENSE`)에서 가져왔습니다. 오브 그림(`assets/orb.png`)은 이 프로젝트용으로 Codex의 OpenAI 이미지 생성으로 만들었습니다.
 
 ## 라이선스
 

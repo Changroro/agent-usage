@@ -2,115 +2,130 @@
 
 [한국어](README.ko.md)
 
-A floating desktop widget for Linux and macOS that shows how much of your AI coding agent quotas you have used. It reads each agent's own local sign-in, so no proxy is needed.
+A Linux and macOS desktop widget that shows the usage of AI coding agents (Codex, Claude, Antigravity). It reads each agent's local login directly; no proxy is required.
 
-**Supported agents: Codex, Claude and Antigravity only.**
-
-| Floating bubble | Usage panel |
-|---|---|
-| ![Bubble with the agent fan open](docs/screenshots/fan.png) | ![Usage panel with Codex expanded](docs/screenshots/panel.png) |
+![agent-usage](docs/banner.jpg)
 
 ## Features
 
-**All agents**
+### Characters
 
-- A floating energy orb that stays on top, slowly turning while its colors drift. Click it to fan out one bubble per agent with its usage and time to reset.
-- Click an agent bubble for its detail panel with every usage window and the plan name.
-- Several accounts per agent. Add or sign in again from the panel, and the sign-in page opens in your browser.
-- Turn on *Show all accounts* in settings to get one numbered bubble per account. Many bubbles wrap around the orb, and in a screen corner they spread out within the space left.
-- Top bar indicators with the current usage of each agent.
-- The bubbles and the top bar show the shortest limit (usually 5 hours) first. When it runs out, or when the weekly limit runs out, they switch to the weekly limit, marked with `W`.
-- Polls every 5 minutes by default. The last values are cached, so they show right away after a restart. When a usage API rate-limits you, the widget waits 5 to 30 minutes and keeps showing the last value.
-- Optional desktop alerts, off by default: when a limit crosses the threshold you set with a slider (50–100%), when it runs out, and when it resets. Each alert fires once per limit until it resets.
-- A settings window with General, Character, Usage & alerts, and Agents & accounts tabs: language, start on login, top bar icons, refresh interval, character cards with a live preview per state, size (48–200 pt), opacity, always on top, used or remaining display, showing all accounts, alerts, and which agents to show.
-- Optional character instead of the orb: import a [Clawd on Desk](https://github.com/rullerzhou-afk/clawd-on-desk) theme zip or a Codex Pet zip in settings. It changes with your usage: normal, refreshing, near the limit, limit used up, login needed, error. See [docs/characters.md](docs/characters.md).
-- Values fill in smoothly when they change, and rows slide open.
+- Import a [Clawd on Desk](https://github.com/rullerzhou-afk/clawd-on-desk) theme zip or a Codex Pet zip with *Import zip* in settings, or by dropping the file.
+- The character changes with usage: normal, refreshing, near limit, exhausted, login needed, error. With several accounts the worst state wins.
+- Size 48–200pt, opacity 30–100%, always on top.
+- The default is the orb. Pack format: [docs/characters.md](docs/characters.md).
 
-**Codex**
+![A character on the desktop with the fan open](docs/screenshots/en/hero.png)
 
-- 5-hour and weekly limits, plus any extra per-model limits on the account.
-- Rate limit reset credits: the count, and each credit's expiry date with a *Use* button, soonest first, so you pick which one to spend. **Use spends that credit for real**, so it asks first with Cancel as the default.
-- The 24-hour image generation limit, also shown as a thin inner ring in the bubble.
+<sub>Character shown: the Clawd Alive theme (Allan Oliveira Miraballes, CC BY-NC-SA 4.0). The Clawd character belongs to Anthropic.</sub>
 
-**Claude**
+### Fan and usage panel
 
-- 5-hour and weekly limits.
-- Per-model weekly limits such as Opus or Sonnet.
+- Clicking the character fans out one icon per agent, each labelled with the usage and the time until reset.
+- The shortest limit (usually 5 hours) is shown first. When it or the weekly limit runs out, the weekly limit is shown.
+- Clicking an icon opens a detail panel with every limit and the plan.
 
-**Antigravity**
+| Agent | Shown |
+|---|---|
+| Codex | 5-hour and weekly limits, per-model limits, 24-hour image generation limit, reset credits (count, expiry, use) |
+| Claude | 5-hour and weekly limits, per-model weekly limits |
+| Antigravity | 5-hour and weekly limits per model group |
 
-- 5-hour and weekly limits for each model group.
+*Use* on a reset credit really spends it. The confirmation dialog defaults to Cancel.
 
-## Installation
+![Usage panel with Codex expanded](docs/screenshots/en/panel.png)
+
+### Settings
+
+Right-click the character → *Settings*, or the gear in the panel.
+
+| Tab | Items |
+|---|---|
+| General | Language, start at login, top bar icon, refresh interval |
+| Character | Per-state preview, character cards (select, delete), zip import and drop, open folder, size, opacity, always on top |
+| Usage & alerts | Show used or remaining, show all accounts, alerts, threshold (also the near-limit threshold) |
+| Agents and accounts | Turn agents on or off, add, sign in again, rename and remove accounts |
+
+![Character tab of the settings window](docs/screenshots/en/settings-character.png)
+
+| General | Usage & alerts | Agents and accounts |
+|---|---|---|
+| ![General tab](docs/screenshots/en/settings-general.png) | ![Usage and alerts tab](docs/screenshots/en/settings-usage.png) | ![Agents and accounts tab](docs/screenshots/en/settings-agents.png) |
+
+### Other
+
+- Several accounts per agent. *Show all accounts* gives each account its own icon.
+- Refreshes every 5 minutes by default and caches the last values, so they show right after a restart. A 429 from a usage API backs off from 5 to 30 minutes.
+- Desktop notifications (off by default): threshold crossed, limit exhausted, limit reset. Each fires once until the limit resets.
+- Usage in the top bar (Linux).
+
+## Install
 
 ### Linux
 
-Tested on Ubuntu 24.04 with GNOME on X11.
+Tested on Ubuntu 24.04 GNOME X11.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Changroro/agent-usage/main/install.sh | bash
 ```
 
-This installs the system packages it needs (asks for your sudo password if any are missing), puts the widget in `~/.local/share/agent-usage`, and adds the `agent-usage` command and an app menu entry. Run the same line again to update. Add `-s -- --uninstall` after `bash` to remove it.
+Installs the required system packages (may ask for the sudo password), installs to `~/.local/share/agent-usage`, and creates the `agent-usage` command and an app menu entry. Run the same command to update; add `-s -- --uninstall` after `bash` to remove.
 
-Then sign in to the agents you use with their own CLI (`codex login`, `claude`, `agy`) and run `agent-usage`. Turn on *Start on login* in the settings to keep it running.
+Sign in to each agent with its CLI (`codex login`, `claude`, `agy`), then run `agent-usage`. Turn on *Start on login* in settings to keep it running.
 
 ### macOS
 
-For Apple Silicon on macOS 14 or later (tested on macOS 27). The app is a native Swift floating orb, and usage is fetched by the same Python core as on Linux, run through [uv](https://docs.astral.sh/uv/). uv downloads Python by itself.
+Apple Silicon, macOS 14 or later (tested on macOS 27). The window is a Swift app; usage is fetched by the same Python core as on Linux, run through [uv](https://docs.astral.sh/uv/).
 
-1. Install uv: `brew install uv`
-2. Download `agent-usage-macos-arm64.zip` from the [latest release](https://github.com/Changroro/agent-usage/releases/latest), unzip it and move `Agent Usage.app` to `Applications`.
-3. The app is not signed by a registered developer, so macOS blocks the first launch. Try to open it once, then click *Open Anyway* in *System Settings → Privacy & Security*. Or run `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` in Terminal before opening it.
-4. Sign in to the agents you use (`codex login`, Claude Code, `agy`). Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist.
+1. `brew install uv`
+2. Download `agent-usage-macos-arm64.zip` from the [latest release](https://github.com/Changroro/agent-usage/releases/latest), unzip it and move `Agent Usage.app` to Applications.
+3. The app is not notarized, so the first launch is blocked. Use *System Settings → Privacy & Security → Open Anyway*, or run `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` first.
+4. Sign in to each agent (`codex login`, Claude Code, `agy`). Claude credentials are read from the Keychain item `Claude Code-credentials`, falling back to `~/.claude/.credentials.json`.
 
-To build from source you need Xcode (or the Command Line Tools) and uv.
+Building from source needs Xcode (or the Command Line Tools) and uv.
 
 ```bash
 macos/build.sh                       # builds macos/build/Agent Usage.app (ad-hoc signed)
-open "macos/build/Agent Usage.app"   # add --args --open to open the fan and the panel right away
+open "macos/build/Agent Usage.app"   # --args --open starts with the fan and panel open
 ```
 
-Characters, the settings window (right-click the orb, or the gear in the panel), size, opacity and start on login work on macOS too. Not on macOS yet:
+Not available on macOS:
 
 - Desktop notifications
-- Menu bar icons
+- Top bar icon
 - *Show all* in the right-click menu
 - Adding Antigravity accounts (the macOS Keychain cannot be split per account)
-- Adding or re-signing Claude accounts needs the `claude` CLI installed
+- Adding or re-signing Claude accounts without the `claude` CLI
 
 ## Usage
 
 | Action | Result |
 |---|---|
-| Click the bubble | Fan out the agent bubbles, click again to fold |
-| Drag the bubble | Move it. The fan and the open panel follow, and the position is remembered |
-| Click an agent bubble | Open that agent's detail panel |
-| Right-click the bubble | Show all, settings, refresh, quit |
-| Gear icon in the panel | Settings: general, character, usage and alerts, agents and accounts |
+| Click the character | Open or close the fan |
+| Drag the character | Move it. The fan and an open panel follow, and the position is saved |
+| Click an agent icon | Detail panel for that agent |
+| Right-click the character | Show all, Settings, Refresh, Quit |
 
-`agent-usage --open` also opens the panel right away. The language follows the system, and `AGENT_USAGE_LANGUAGE=ko` or `en` overrides it.
+`agent-usage --open` starts with the panel open. The language follows the system; set `AGENT_USAGE_LANGUAGE=ko` or `en` to override.
 
-## Where the data comes from
+## Data sources
 
 | Agent | Accounts | Usage |
 |---|---|---|
-| Codex | `~/.codex`, accounts added here (`CODEX_HOME`) | `wham/usage`, reset credit API, image limit headers |
-| Claude | `~/.claude` (the Keychain on macOS), accounts added here (`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
-| Antigravity | the system keyring account, accounts added here (separate `HOME`, file token storage) | `agy -p /usage` |
+| Codex | `~/.codex`, accounts added in the widget (`CODEX_HOME`) | `wham/usage`, reset credit API, image limit headers |
+| Claude | `~/.claude` (Keychain on macOS), accounts added in the widget (`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
+| Antigravity | System keyring account, accounts added in the widget (separate `HOME`, file token storage) | `agy -p /usage` |
 
-Tokens are only sent to each agent's own API. The widget never refreshes tokens itself and leaves that to each CLI. Added accounts and the bubble position are stored in `~/.config/agent-usage/`.
-
-The image limit is read from the headers of an image request with an empty prompt. The server rejects it, so no image is generated.
+- Tokens are only sent to each agent's own API. Token refresh is left to each CLI.
+- Accounts, settings and characters are stored in `~/.config/agent-usage/`.
+- The image limit is read from the headers of a rejected image request with an empty prompt. The server rejects it, so no image is generated.
 
 ## Development
 
 ```bash
 python3 -m unittest discover -s tests
-AGENT_USAGE_LANGUAGE=en ./scripts/screenshots.py   # regenerate the README screenshots from sample data
+for l in ko en; do AGENT_USAGE_LANGUAGE=$l ./scripts/screenshots.py; done   # regenerate README screenshots from sample data
 ```
-
-Agent icons come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT, `assets/LobeHub-LICENSE`). The orb image (`assets/orb.png`) was made for this project with OpenAI image generation through Codex.
 
 ## License
 

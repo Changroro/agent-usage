@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """README 스크린샷을 예시 데이터로 그린다. 화면에 창을 띄우지 않고 실제 계정 정보도 쓰지 않는다."""
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,10 +11,10 @@ sys.path.insert(0, str(ROOT))
 
 import cairo
 
-from agent_usage import providers, widget  # GTK 3 버전을 먼저 고정한다.
+from agent_usage import characters, providers, widget  # GTK 3 버전을 먼저 고정한다.
 from gi.repository import Gdk, GLib, Gtk
 
-OUT = ROOT / "docs" / "screenshots"
+SHOTS = ROOT / "docs" / "screenshots"
 NOW = providers.now()
 
 
@@ -71,7 +72,8 @@ def main():
     for indicator in app.indicators.values():
         indicator.set_status(widget.AyatanaAppIndicator3.IndicatorStatus.PASSIVE)
     app.accounts, app.reports = ACCOUNTS, REPORTS
-    OUT.mkdir(parents=True, exist_ok=True)
+    out = SHOTS / widget.i18n.LANGUAGE
+    out.mkdir(parents=True, exist_ok=True)
 
     app.window.remove(app.body)
     app.window.get_visible = lambda: True
@@ -83,7 +85,7 @@ def main():
     surface, context = background(panel.get_width() + 80, panel.get_height() + 80)
     Gdk.cairo_set_source_pixbuf(context, panel, 40, 40)
     context.paint()
-    surface.write_to_png(str(OUT / "panel.png"))
+    surface.write_to_png(str(out / "panel.png"))
 
     bubble_center = (5600, 900)
     app.bubble.center = lambda: bubble_center
@@ -94,14 +96,37 @@ def main():
     app.fan.draw(None, cairo.Context(fan))
     bubble = cairo.ImageSurface(cairo.FORMAT_ARGB32, app.bubble.size, app.bubble.size)
     widget.draw_orb(cairo.Context(bubble), app.bubble.size, 0, widget.load_orb(app.bubble.size))
-    # 오브 중심을 (210, 190) 에 두고 420x250 으로 자른다.
-    left, top = 210 - widget.Fan.HALF, 190 - widget.Fan.HALF
-    surface, context = background(420, 250)
+    # 대표 이미지: 설정에서 고른 캐릭터(없으면 오브)를 펼친 부채꼴 가운데에 둔다.
+    good, _broken = characters.installed()
+    character = good.get(app.settings["character"])
+    hero_size = 96
+    surface, context = background(520, 320)
+    left, top = 260 - widget.Fan.HALF, 175 - widget.Fan.HALF
     context.set_source_surface(fan, left, top)
     context.paint()
-    context.set_source_surface(bubble, left + widget.Fan.HALF - app.bubble.size / 2, top + widget.Fan.HALF - app.bubble.size / 2)
+    if character:
+        figure = widget.thumbnail_pixbuf(character, hero_size)
+        Gdk.cairo_set_source_pixbuf(context, figure, 260 - figure.get_width() / 2, 175 - figure.get_height() / 2)
+    else:
+        context.set_source_surface(bubble, 260 - app.bubble.size / 2, 175 - app.bubble.size / 2)
     context.paint()
-    surface.write_to_png(str(OUT / "fan.png"))
+    surface.write_to_png(str(out / "hero.png"))
+
+    # 설정 창 탭 4개. 화면에 띄우지 않으려고 오프스크린 창을 설정 창 자리에 끼운다.
+    app.settings_window = Gtk.OffscreenWindow()
+    app.settings_window.set_default_size(720, 520)
+    app.settings_window.set_size_request(720, 520)
+    for tab in ("general", "character", "usage", "agents"):
+        app.open_settings(tab)
+        for _ in range(60):
+            while Gtk.events_pending():
+                Gtk.main_iteration()
+            time.sleep(0.02)
+        shot = app.settings_window.get_pixbuf()
+        surface, context = background(shot.get_width() + 80, shot.get_height() + 80)
+        Gdk.cairo_set_source_pixbuf(context, shot, 40, 40)
+        context.paint()
+        surface.write_to_png(str(out / f"settings-{tab}.png"))
 
 
 if __name__ == "__main__":
