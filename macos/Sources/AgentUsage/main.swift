@@ -130,12 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 화면 기록 권한 없이 렌더링을 확인하려고 각 창을 PNG 로 저장한다. 개발용이다.
+    /// 화면 기록 권한 없이 렌더링을 확인하려고 각 창을 창 서버가 합성한 그대로 PNG 로 저장한다. 개발용이다.
     func snapshot(_ folder: String) {
         for (name, window) in [("orb", orb!), ("fan", fan!), ("panel", panel!)] where window.isVisible {
-            guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+            guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { continue }
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
         }
     }
 
