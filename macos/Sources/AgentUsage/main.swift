@@ -67,9 +67,12 @@ final class ClickHostingController<Content: View>: NSHostingController<Content> 
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    static let orbSize: CGFloat = 72
     let store = Store()
     let fanModel = FanModel()
+    let settingsModel = SettingsModel()
+    var settingsWindow: NSWindow?
+    var signals: DispatchSourceSignal?
+    var shots = 0
     var orb: FloatingPanel!
     var fan: FloatingPanel!
     var panel: FloatingPanel!
@@ -79,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var figure: NSView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let size = Self.orbSize
+        let size: CGFloat = 72
         orb = FloatingPanel(size: NSSize(width: size, height: size))
         drag = DragView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         figure = OrbView(frame: drag.bounds)
@@ -100,11 +103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let half = FanModel.half
         fan = FloatingPanel(size: NSSize(width: 2 * half, height: 2 * half))
-        fan.contentView = ClickHostingView(rootView: FanView(store: store, model: fanModel) { [weak self] provider in self?.togglePanel(provider) })
+        fan.contentView = ClickHostingView(rootView: FanView(store: store, model: fanModel) { [weak self] provider, account in self?.pick(provider, account) })
 
         panel = FloatingPanel(size: NSSize(width: 330, height: 200))
         panel.level = .floating
-        let controller = ClickHostingController(rootView: PanelHost(store: store, model: fanModel) { [weak self] in self?.closePanel() })
+        let controller = ClickHostingController(rootView: PanelHost(store: store, model: fanModel, close: { [weak self] in self?.closePanel() },
+                                                                    openSettings: { [weak self] in self?.openSettings() }))
         controller.sizingOptions = [.preferredContentSize]
         panel.contentViewController = controller
         NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in self?.placePanel() }
@@ -112,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         orb.orderFrontRegardless()
         store.onChange = { [weak self] in
             guard let self else { return }
+            applyLook()
             layoutFan()
             updateFigure()
             if openPanelOnLoad, let first = store.providers.first {
@@ -126,18 +131,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openPanelOnLoad = true
             toggleFan()
         }
+        if CommandLine.arguments.contains("--settings") { openSettings() }
         if let folder = ProcessInfo.processInfo.environment["AGENT_USAGE_SNAPSHOT"] {
             // 두 번 떠서 비교하면 애니메이션이 도는지 알 수 있다.
             for (delay, tag) in [(10.0, "1"), (10.6, "2")] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.snapshot(folder, tag: tag) }
             }
+            // kill -USR1 을 보내면 설정을 다시 읽고 3초 뒤 한 번 더 뜬다(바깥에서 바꾼 설정 확인용).
+            signal(SIGUSR1, SIG_IGN)
+            signals = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+            signals?.setEventHandler { [weak self] in
+                guard let self else { return }
+                shots += 1
+                let tag = "s\(shots)"
+                store.refresh()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.snapshot(folder, tag: tag) }
+            }
+            signals?.resume()
         }
     }
 
     /// 화면 기록 권한 없이 렌더링을 확인하려고 각 창을 창 서버가 합성한 그대로 PNG 로 저장한다. 개발용이다.
     func snapshot(_ folder: String, tag: String) {
         (figure as? CharacterView)?.snapshot(to: URL(fileURLWithPath: folder).appendingPathComponent("character-\(tag).png"))
-        for (name, window) in [("orb", orb!), ("fan", fan!), ("panel", panel!)] where window.isVisible {
+        let windows: [(String, NSWindow)] = [("orb", orb), ("fan", fan), ("panel", panel)] + (settingsWindow.map { [("settings", $0)] } ?? [])
+        for (name, window) in windows where window.isVisible {
             guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { continue }
             try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(tag).png"))
         }
@@ -151,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !(figure is OrbView) { swapFigure(OrbView(frame: drag.bounds)) }
             return
         }
-        if !(figure is CharacterView) { swapFigure(CharacterView(frame: drag.bounds)) }
+        if !(figure is CharacterView) { swapFigure(CharacterView(frame: drag.bounds, name: "orb")) }
         let mood = store.loading ? character.loading_mood : character.mood
         guard let page = character.pages[mood] ?? character.pages["normal"] else { return }
         (figure as! CharacterView).show(page, folder: URL(fileURLWithPath: character.folder, isDirectory: true))
@@ -182,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         list.addItem(.separator())
         list.addItem(withTitle: L("zip 가져오기…", "Import zip…"), action: #selector(importCharacter), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("캐릭터", "Character"), action: nil, keyEquivalent: "").submenu = list
+        menu.addItem(withTitle: L("설정…", "Settings…"), action: #selector(openSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: L("종료", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         return menu
@@ -194,13 +213,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func importCharacter() {
         let open = NSOpenPanel()
         open.allowedContentTypes = [.zip]
+        open.allowsMultipleSelection = true
         NSApp.activate(ignoringOtherApps: true)
-        guard open.runModal() == .OK, let url = open.url else { return }
-        characterCommand(["character", "import", url.path])
+        guard open.runModal() == .OK else { return }
+        importZips(open.urls)
     }
 
-    func characterCommand(_ arguments: [String]) {
+    /// 하나씩 차례로 가져온다. 마지막으로 가져온 캐릭터가 선택된다.
+    func importZips(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        characterCommand(["character", "import", first.path]) { [weak self] in self?.importZips(Array(urls.dropFirst())) }
+    }
+
+    func removeCharacter(_ id: String) {
+        let alert = NSAlert()
+        alert.messageText = L("이 캐릭터를 지울까요?", "Remove this character?")
+        alert.informativeText = id
+        alert.addButton(withTitle: L("취소", "Cancel"))
+        alert.addButton(withTitle: L("삭제", "Delete")).hasDestructiveAction = true
+        if alert.runModal() == .alertSecondButtonReturn { characterCommand(["character", "remove", id]) }
+    }
+
+    func openCharacterFolder() {
+        guard let dir = store.payload?.characters.dir else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(URL(fileURLWithPath: dir, isDirectory: true))
+    }
+
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            let actions = SettingsActions(
+                chooseCharacter: { [weak self] id in self?.characterCommand(["character", "set", id]) },
+                importZips: { [weak self] urls in self?.importZips(urls) },
+                pickZip: { [weak self] in self?.importCharacter() },
+                removeCharacter: { [weak self] id in self?.removeCharacter(id) },
+                openFolder: { [weak self] in self?.openCharacterFolder() },
+                addAccount: { [weak self] provider in self?.addAccount(provider) })
+            window.contentView = NSHostingView(rootView: SettingsView(store: store, model: settingsModel, actions: actions))
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.title = L("agent-usage 설정", "agent-usage settings")
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// 로그인 진행 상황은 그 에이전트의 상세 패널에 보인다.
+    func addAccount(_ provider: String) {
+        store.startLogin(provider, account: nil)
+        fanModel.panelProvider = provider
+        placePanel()
+        panel.orderFrontRegardless()
+    }
+
+    /// 설정의 크기·투명도·항상 위를 오브 창에 반영한다. 크기는 가운데를 기준으로 바꾸고 화면 안에 둔다.
+    func applyLook() {
+        guard let settings = store.payload?.settings else { return }
+        orb.alphaValue = CGFloat(settings.opacity) / 100
+        orb.level = settings.always_on_top ? .floating : .normal
+        let size = CGFloat(settings.size)
+        guard orb.frame.width != size else { return }
+        let center = orbCenter, area = orb.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
+        let origin = NSPoint(x: min(max(center.x - size / 2, area.minX), area.maxX - size), y: min(max(center.y - size / 2, area.minY), area.maxY - size))
+        orb.setFrame(NSRect(origin: origin, size: NSSize(width: size, height: size)), display: true)
+        drag.frame = NSRect(x: 0, y: 0, width: size, height: size)
+        if figure is OrbView { swapFigure(OrbView(frame: drag.bounds)) } else { figure.frame = drag.bounds }
+        UserDefaults.standard.set([origin.x, origin.y], forKey: "orbOrigin")
+    }
+
+    func characterCommand(_ arguments: [String], then next: @escaping () -> Void = {}) {
         Backend.run(arguments) { [weak self] result in
+            defer { next() }
             if case .failure(let error) = result {
                 let alert = NSAlert()
                 alert.messageText = L("캐릭터를 바꾸지 못했습니다", "Could not change the character")
@@ -228,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func layoutFan() {
         let area = orb.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
-        fanModel.layout(providers: store.providers, center: orbCenter, area: area)
+        fanModel.layout(items: store.fanItems, center: orbCenter, area: area, orbSize: orb.frame.width)
         follow()
     }
 
@@ -236,6 +322,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let half = FanModel.half
         fan.setFrameOrigin(NSPoint(x: orbCenter.x - half, y: orbCenter.y - half))
         placePanel()
+    }
+
+    /// 부채꼴 항목을 눌렀을 때. 모든 계정 표시에서 다른 계정을 누르면 그 계정을 고르고 패널은 열어 둔다.
+    func pick(_ provider: String, _ account: Account?) {
+        if let account, account.id != store.selected(provider)?.id {
+            store.select(account)
+            if fanModel.panelProvider == provider && panel.isVisible { return }
+        }
+        togglePanel(provider)
     }
 
     func togglePanel(_ provider: String) {

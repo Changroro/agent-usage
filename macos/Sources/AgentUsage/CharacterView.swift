@@ -6,16 +6,23 @@ import WebKit
 final class CharacterView: NSView {
     private let web: WKWebView
     private var shown: String?
+    private let name: String
 
-    override init(frame: NSRect) {
+    /// name 은 페이지 파일 이름이다. 오브 창·미리보기·카드가 같은 파일을 덮어쓰지 않게 웹뷰마다 다르게 준다.
+    init(frame: NSRect, name: String) {
+        self.name = name
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         web = WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: configuration)
         // 공개 API 로는 웹뷰 배경을 투명하게 할 수 없어서 AppKit 이 읽는 키를 직접 끈다.
         web.setValue(false, forKey: "drawsBackground")
+        web.autoresizingMask = [.width, .height]
         super.init(frame: frame)
         addSubview(web)
     }
+
+    // 클릭은 바깥(오브 창의 DragView, 설정 창의 카드)이 받는다.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -27,16 +34,18 @@ final class CharacterView: NSView {
         }
     }
 
-    /// loadHTMLString 은 로컬 그림을 읽지 못한다. 페이지를 설정 폴더(characters 의 부모)에 파일로 쓰고
+    /// loadHTMLString 은 로컬 그림을 읽지 못한다. 페이지를 설정 폴더(characters 의 부모) 아래 pages 에 파일로 쓰고
     /// 그 폴더만 읽게 허용한 뒤, <base> 로 그림 경로를 캐릭터 폴더에 맞춘다.
     func show(_ html: String, folder: URL) {
         let key = folder.path + html
         guard key != shown else { return }
         shown = key
         let config = folder.deletingLastPathComponent().deletingLastPathComponent()
-        let page = config.appendingPathComponent("character-page.html")
+        let pages = config.appendingPathComponent("pages")
+        let page = pages.appendingPathComponent("\(name).html")
         let based = html.replacingOccurrences(of: "<head>", with: "<head><base href=\"\(folder.absoluteString)\">")
         do {
+            try FileManager.default.createDirectory(at: pages, withIntermediateDirectories: true)
             try based.write(to: page, atomically: true, encoding: .utf8)
             web.loadFileURL(page, allowingReadAccessTo: config)
         } catch {

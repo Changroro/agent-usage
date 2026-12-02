@@ -5,11 +5,12 @@ struct PanelHost: View {
     @ObservedObject var store: Store
     @ObservedObject var model: FanModel
     let close: () -> Void
+    let openSettings: () -> Void
 
     var body: some View {
         Group {
             if let provider = model.panelProvider {
-                PanelView(store: store, provider: provider, close: close)
+                PanelView(store: store, provider: provider, close: close, openSettings: openSettings)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -21,6 +22,7 @@ struct PanelView: View {
     @ObservedObject var store: Store
     let provider: String
     let close: () -> Void
+    let openSettings: () -> Void
     @State private var code = ""
 
     var body: some View {
@@ -57,6 +59,7 @@ struct PanelView: View {
             } else {
                 Button { store.refresh(force: true) } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).help(L("새로고침", "Refresh"))
             }
+            Button(action: openSettings) { Image(systemName: "gearshape") }.buttonStyle(.plain).help(L("설정", "Settings"))
             Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain)
         }
     }
@@ -68,7 +71,7 @@ struct PanelView: View {
                     store.select(account)
                 } label: {
                     let top = account.report.headline
-                    Text(account.label + (top.map { "  \(Int($0.used.rounded()))%" } ?? "  " + statusText(account.report)))
+                    Text(account.label + (top.map { "  \(Int(displayValue($0.used).rounded()))%" } ?? "  " + statusText(account.report)))
                 }
             }
         } label: {
@@ -139,13 +142,13 @@ struct WindowRow: View {
             HStack {
                 Text(window.label).font(.system(size: 12))
                 Spacer()
-                Text("\(Int(window.used.rounded()))%").font(.system(size: 12, weight: .semibold))
+                Text("\(Int(displayValue(window.used).rounded()))%").font(.system(size: 12, weight: .semibold))
                 Text(countdown(window.reset_at)).font(.system(size: 11)).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .trailing)
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.1))
-                    Capsule().fill(Color(usedColor(window.used))).frame(width: geometry.size.width * window.used / 100)
+                    Capsule().fill(Color(usedColor(window.used))).frame(width: geometry.size.width * displayValue(window.used) / 100)
                 }
             }
             .frame(height: 6)

@@ -12,6 +12,11 @@ from .i18n import t
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "agent-usage"
 STATE_PATH = CONFIG_DIR / "accounts.json"
 PROVIDERS = ("codex", "claude", "antigravity")
+REFRESH_CHOICES = (2, 5, 10, 15, 30)
+# 리눅스 위젯과 맥 앱이 같이 쓰는 설정 기본값. "orb" 는 characters.ORB 와 같다(순환 import 를 피하려고 글자로 둔다).
+DEFAULT_SETTINGS = {"refresh_minutes": 5, "display": "used", "agents": list(PROVIDERS), "indicators": True, "language": "system",
+                    "alerts": False, "alert_threshold": 90, "all_accounts": False, "character": "orb",
+                    "size": 72, "opacity": 100, "always_on_top": True}
 URL = re.compile(r"https://[^\s\x1b\x07]+")
 ANSI = re.compile(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -20,6 +25,10 @@ def load_state():
     if not STATE_PATH.exists():
         return {"accounts": [], "selected": {}}
     return json.loads(STATE_PATH.read_text())
+
+
+def settings(state):
+    return {**DEFAULT_SETTINGS, **state.get("settings", {})}
 
 
 def save_state(state):

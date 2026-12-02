@@ -62,7 +62,7 @@ macos/build.sh                       # builds macos/build/Agent Usage.app
 open "macos/build/Agent Usage.app"   # add --args --open to open the panel right away
 ```
 
-On macOS, Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist. Right-click the orb and choose *Character* to switch to an imported character or import a zip (see [docs/characters.md](docs/characters.md)). Settings, notifications, the menu bar and adding Antigravity accounts are Linux only for now.
+On macOS, Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist. The settings window (right-click the orb, or the gear in the panel) has the same tabs as on Linux, including characters (see [docs/characters.md](docs/characters.md)), size, opacity and start on login. Notifications, menu bar icons and adding Antigravity accounts are Linux only for now.
 
 ## Usage
 

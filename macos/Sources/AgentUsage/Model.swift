@@ -6,29 +6,51 @@ struct Payload: Decodable {
     let accounts: [Account]
     let selected: [String: String]
     let language: String
-    let refresh_minutes: Int
+    var settings: Settings
     let characters: CharacterList
     let character: CharacterPayload?
 }
 
+/// accounts.json 의 settings. 리눅스 위젯과 같은 키다(accounts.DEFAULT_SETTINGS).
+struct Settings: Decodable {
+    var refresh_minutes: Int
+    var display: String
+    var agents: [String]
+    var indicators: Bool
+    var language: String
+    var alerts: Bool
+    var alert_threshold: Int
+    var all_accounts: Bool
+    var character: String
+    var size: Int
+    var opacity: Int
+    var always_on_top: Bool
+}
+
 struct CharacterList: Decodable {
     let current: String
+    let dir: String
     let installed: [CharacterItem]
     let broken: [String: String]
 }
 
-struct CharacterItem: Decodable {
+/// 설정 창 카드용. thumb 는 평상시 모습을 작게 그린 페이지다.
+struct CharacterItem: Decodable, Identifiable {
     let id: String
     let name: String
+    let kind: String
+    let folder: String
+    let thumb: String
 }
 
-/// 고른 캐릭터의 상태별 페이지. loading_mood 는 조회 중일 때 쓸 상태다.
+/// 고른 캐릭터의 상태별 페이지(창 크기)와 미리보기 페이지. loading_mood 는 조회 중일 때 쓸 상태다.
 struct CharacterPayload: Decodable {
     let id: String
     let folder: String
     let mood: String
     let loading_mood: String
     let pages: [String: String]
+    let previews: [String: String]
 }
 
 struct Account: Decodable, Identifiable {
@@ -73,6 +95,10 @@ let providerNames = ["codex": "Codex", "claude": "Claude", "antigravity": "Antig
 let providerIcons = ["codex": "openai", "claude": "claude-color", "antigravity": "antigravity-color"]
 
 var korean = Locale.preferredLanguages.first?.hasPrefix("ko") ?? false
+/// 설정의 표시 방식이 "남은 양"이면 퍼센트와 링을 100 - 사용률로 그린다. 색은 사용률 기준 그대로다.
+var showRemaining = false
+
+func displayValue(_ used: Double) -> Double { showRemaining ? 100 - used : used }
 
 func L(_ ko: String, _ en: String) -> String { korean ? ko : en }
 
@@ -187,10 +213,52 @@ final class Store: ObservableObject {
         return items.first { $0.id == payload?.selected[provider] } ?? items.first
     }
 
-    var providers: [String] { providerOrder.filter { !accounts($0).isEmpty } }
+    /// 설정에서 켠 에이전트 중 계정이 있는 것.
+    var providers: [String] { providerOrder.filter { !accounts($0).isEmpty && (payload?.settings.agents.contains($0) ?? true) } }
+
+    /// 부채꼴 항목 (provider, 계정, 배지 번호). 모든 계정 표시를 켜면 계정마다 하나씩, 번호는 계정이 여럿일 때만 붙는다.
+    var fanItems: [(provider: String, account: Account?, number: Int?)] {
+        providers.flatMap { provider -> [(provider: String, account: Account?, number: Int?)] in
+            let mine = accounts(provider)
+            if payload?.settings.all_accounts != true { return [(provider, selected(provider), nil)] }
+            return mine.enumerated().map { (provider, $0.element, mine.count > 1 ? $0.offset + 1 : nil) }
+        }
+    }
+
+    /// 설정 한 개를 바로 화면에 반영하고 accounts.json 에 저장한다.
+    func setting(_ name: String, _ value: Any) {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), let text = String(data: data, encoding: .utf8) else { return }
+        if var settings = payload?.settings {
+            switch name {
+            case "size": settings.size = value as! Int
+            case "opacity": settings.opacity = value as! Int
+            case "always_on_top": settings.always_on_top = value as! Bool
+            case "display": settings.display = value as! String
+            case "all_accounts": settings.all_accounts = value as! Bool
+            case "alert_threshold": settings.alert_threshold = value as! Int
+            case "agents": settings.agents = value as! [String]
+            case "refresh_minutes": settings.refresh_minutes = value as! Int
+            case "language": settings.language = value as! String
+            default: break
+            }
+            payload?.settings = settings
+            showRemaining = settings.display == "remaining"
+            onChange()
+        }
+        Backend.run(["setting", name, text]) { result in
+            if case .failure(let error) = result { self.message = error.localizedDescription }
+            self.refresh()
+        }
+    }
+
+    /// 조회 중에 설정을 바꾸면 끝난 뒤 한 번 더 읽는다. 아니면 진행 중이던 조회가 옛 설정을 덮어쓴다.
+    private var again = false
 
     func refresh(force: Bool = false) {
-        if loading { return }
+        if loading {
+            again = true
+            return
+        }
         loading = true
         onChange()
         Backend.run(["usage"] + (force ? ["--force"] : [])) { result in
@@ -200,6 +268,7 @@ final class Store: ObservableObject {
                 do {
                     let payload = try Store.decoder.decode(Payload.self, from: data)
                     korean = payload.language == "ko"
+                    showRemaining = payload.settings.display == "remaining"
                     self.payload = payload
                     self.message = nil
                 } catch {
@@ -209,6 +278,10 @@ final class Store: ObservableObject {
                 self.message = error.localizedDescription
             }
             self.onChange()
+            if self.again {
+                self.again = false
+                self.refresh()
+            }
         }
     }
 

@@ -25,10 +25,8 @@ from .providers import BACKOFF_MAX, BACKOFF_START, headline, with_backoff
 
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
 AUTOSTART = Path.home() / ".config" / "autostart" / "agent-usage.desktop"
-REFRESH_CHOICES = (2, 5, 10, 15, 30)
-DEFAULT_SETTINGS = {"refresh_minutes": 5, "display": "used", "agents": ["codex", "claude", "antigravity"], "indicators": True, "language": "system",
-                    "alerts": False, "alert_threshold": 90, "all_accounts": False, "character": characters.ORB,
-                    "size": 72, "opacity": 100, "always_on_top": True}
+REFRESH_CHOICES = accounts.REFRESH_CHOICES
+DEFAULT_SETTINGS = accounts.DEFAULT_SETTINGS
 TWEEN_SECONDS = 0.5
 ORB_FPS = 30
 REVEAL_MS = 220

@@ -46,12 +46,43 @@ class UsageTest(unittest.TestCase):
                 (root / "cat" / "assets" / name).write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')
 
         payload = self.usage({"accounts": [], "selected": {}, "settings": {"character": "cat"}}, install)
-        self.assertEqual(payload["characters"]["installed"], [{"id": "cat", "name": "Cat"}])
+        card = payload["characters"]["installed"][0]
+        self.assertEqual((card["id"], card["name"], card["kind"]), ("cat", "Cat", "theme"))
+        self.assertIn("width:52px", card["thumb"])
         character = payload["character"]
         # 주간 한도 100% 라서 소진 상태이고, 조회 중이어도 더 나쁜 소진이 이긴다.
         self.assertEqual((character["mood"], character["loading_mood"]), ("exhausted", "exhausted"))
         self.assertIn("assets/sleep.svg", character["pages"]["exhausted"])
         self.assertIn("assets/idle.svg", character["pages"]["refreshing"])
+        self.assertIn("width:72px", character["pages"]["normal"])
+        self.assertIn("width:120px", character["previews"]["normal"])
+
+    def test_hidden_agent_does_not_change_mood(self):
+        def install(root):
+            (root / "cat" / "assets").mkdir(parents=True)
+            (root / "cat" / "theme.json").write_text(json.dumps({"states": {"idle": ["idle.svg"]}}))
+            (root / "cat" / "assets" / "idle.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')
+
+        payload = self.usage({"accounts": [], "selected": {}, "settings": {"character": "cat", "agents": ["codex"]}}, install)
+        self.assertEqual(payload["character"]["mood"], "normal")
+
+
+class SettingTest(unittest.TestCase):
+    def save(self, name, text):
+        state = {"accounts": [], "selected": {}}
+        with mock.patch.object(cli.accounts, "load_state", return_value=state), mock.patch.object(cli.accounts, "save_state") as save, \
+                redirect_stdout(io.StringIO()):
+            cli.set_setting(name, text)
+        return save.call_args[0][0]["settings"]
+
+    def test_saves_values_of_the_default_type(self):
+        self.assertEqual(self.save("size", "96"), {"size": 96})
+        self.assertEqual(self.save("agents", '["codex", "claude"]'), {"agents": ["codex", "claude"]})
+
+    def test_rejects_unknown_names_and_wrong_types(self):
+        for name, text in (("nope", "1"), ("size", '"big"'), ("always_on_top", "1"), ("agents", '["other"]')):
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.save(name, text)
 
 
 class ClaudeKeychainTest(unittest.TestCase):

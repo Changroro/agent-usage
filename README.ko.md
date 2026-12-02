@@ -62,7 +62,7 @@ macos/build.sh                       # macos/build/Agent Usage.app 생성
 open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 패널도 바로 열림
 ```
 
-맥에서는 Claude Code처럼 Claude 자격증명을 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다. 동그라미를 오른쪽 클릭해 *캐릭터*에서 가져온 캐릭터로 바꾸거나 zip을 가져올 수 있습니다([docs/characters.md](docs/characters.md)). 설정, 알림, 상단바, Antigravity 계정 추가는 아직 리눅스에서만 됩니다.
+맥에서는 Claude Code처럼 Claude 자격증명을 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다. 설정 창(동그라미 오른쪽 클릭, 또는 패널의 톱니바퀴)은 리눅스와 같은 탭으로 캐릭터([docs/characters.md](docs/characters.md)), 크기, 투명도, 로그인 시 자동 실행을 바꿉니다. 알림, 상단바 아이콘, Antigravity 계정 추가는 아직 리눅스에서만 됩니다.
 
 ## 사용법
 

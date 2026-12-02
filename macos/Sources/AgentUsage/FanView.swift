@@ -3,13 +3,22 @@ import SwiftUI
 
 /// 부채꼴 항목 배치. widget.py 의 fan_angles 를 옮겼다. 좌표는 수학 좌표(위가 +)다.
 final class FanModel: ObservableObject {
-    static let half: CGFloat = 200
-    static let radius: CGFloat = 80
+    // 오브 크기가 200pt 까지 커져도 항목이 창 안에 들어가게 리눅스 Fan.HALF 와 같게 둔다.
+    static let half: CGFloat = 300
+    static let gap: CGFloat = 44  // 오브 가장자리에서 부채꼴 동그라미 중심까지
     static let disc: CGFloat = 22
     static let pill = CGSize(width: 64, height: 34)
 
-    @Published var items: [(provider: String, angle: Double)] = []
-    @Published var radius = FanModel.radius
+    struct Entry {
+        let key: String
+        let provider: String
+        let account: Account?
+        let number: Int?
+        let angle: Double
+    }
+
+    @Published var items: [Entry] = []
+    @Published var radius: CGFloat = 80
     @Published var opened = false
     @Published var panelProvider: String?
     private var generation = 0
@@ -18,10 +27,12 @@ final class FanModel: ObservableObject {
     /// 오브 중심에서 부채꼴 가장 바깥까지. 상세 패널을 이만큼 떨어뜨린다.
     var reach: CGFloat { radius + Self.disc + 20 }
 
-    func layout(providers: [String], center: NSPoint, area: NSRect) {
-        let (radius, angles) = Self.layout(center: center, area: area, count: providers.count)
+    func layout(items fan: [(provider: String, account: Account?, number: Int?)], center: NSPoint, area: NSRect, orbSize: CGFloat) {
+        let (radius, angles) = Self.layout(center: center, area: area, count: fan.count, start: (orbSize / 2 + Self.gap).rounded())
         self.radius = radius
-        items = Array(zip(providers, angles)).map { (provider: $0.0, angle: $0.1) }
+        items = zip(fan, angles).map { item, angle in
+            Entry(key: "\(item.provider)|\(item.account?.id ?? "")", provider: item.provider, account: item.account, number: item.number, angle: angle)
+        }
     }
 
     func open() {
@@ -39,8 +50,9 @@ final class FanModel: ObservableObject {
     }
 
     /// widget.py 의 fan_layout. 겹치거나 화면을 벗어나면 먼저 반지름을 키워 보고, 그래도 안 되면 간격을 좁힌다.
-    static func layout(center: NSPoint, area: NSRect, count: Int) -> (CGFloat, [Double]) {
+    static func layout(center: NSPoint, area: NSRect, count: Int, start: CGFloat) -> (CGFloat, [Double]) {
         let limit = half - above
+        let radius = min(start, limit)
         let preferred = min(54, 360 / Double(max(count, 1)))
         let sizes = Array(stride(from: radius, through: limit, by: 4))
         let candidates = sizes.map { ($0, preferred) } + sizes.flatMap { size in stride(from: Int(preferred) - 2, through: 10, by: -2).map { (size, Double($0)) } }
@@ -96,14 +108,17 @@ final class FanModel: ObservableObject {
 struct FanView: View {
     @ObservedObject var store: Store
     @ObservedObject var model: FanModel
-    let onPick: (String) -> Void
+    let onPick: (String, Account?) -> Void
 
     var body: some View {
         ZStack {
-            ForEach(Array(model.items.enumerated()), id: \.element.provider) { index, item in
+            ForEach(Array(model.items.enumerated()), id: \.element.key) { index, item in
                 let distance = model.opened ? model.radius : 0
-                FanItem(provider: item.provider, account: store.selected(item.provider), selected: model.panelProvider == item.provider)
-                    .onTapGesture { onPick(item.provider) }
+                // 계정 정보는 매번 새로 받은 값으로 그린다. 배치(item)는 열 때만 다시 계산된다.
+                let account = store.payload?.accounts.first { $0.provider == item.provider && $0.id == item.account?.id }
+                FanItem(provider: item.provider, account: account, number: item.number,
+                        selected: model.panelProvider == item.provider && (item.number == nil || store.selected(item.provider)?.id == account?.id))
+                    .onTapGesture { onPick(item.provider, account) }
                     .position(x: FanModel.half + distance * cos(item.angle), y: FanModel.half - distance * sin(item.angle) - (FanModel.pill.height + 6) / 2)
                     .opacity(model.opened ? 1 : 0)
                     .animation(.easeOut(duration: 0.28).delay(model.opened ? Double(index) * 0.05 : 0), value: model.opened)
@@ -117,6 +132,7 @@ struct FanView: View {
 struct FanItem: View {
     let provider: String
     let account: Account?
+    let number: Int?
     let selected: Bool
 
     var body: some View {
@@ -125,7 +141,7 @@ struct FanItem: View {
         VStack(spacing: 6) {
             VStack(spacing: 1) {
                 if let top {
-                    Text("\(Int(top.used.rounded()))%" + (top.weekly ? L(" 주", " W") : ""))
+                    Text("\(Int(displayValue(top.used).rounded()))%" + (top.weekly ? L(" 주", " W") : ""))
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(usedColor(top.used)))
                     Text(countdown(top.reset_at, compact: true)).font(.system(size: 10)).foregroundStyle(.secondary)
                 } else {
@@ -146,6 +162,12 @@ struct FanItem: View {
                 if let icon = asset("\(providerIcons[provider]!).svg") {
                     Image(nsImage: icon).resizable().frame(width: 20, height: 20)
                 }
+                if let number {
+                    // 모든 계정 표시에서 같은 에이전트 계정이 여럿이면 번호를 붙인다.
+                    Text("\(number)").font(.system(size: 8, weight: .bold)).frame(width: 15, height: 15)
+                        .background(Circle().fill(Color(white: 0.25))).overlay(Circle().stroke(Color.white.opacity(0.35)))
+                        .offset(x: FanModel.disc * 0.72, y: FanModel.disc * 0.72)
+                }
             }
             .frame(width: 2 * FanModel.disc, height: 2 * FanModel.disc)
         }
@@ -163,7 +185,7 @@ struct Ring: View {
         ZStack {
             Circle().stroke(Color.white.opacity(0.1), lineWidth: width)
             if let used {
-                Circle().trim(from: 0, to: used / 100).stroke(Color(usedColor(used)), style: StrokeStyle(lineWidth: width, lineCap: .butt))
+                Circle().trim(from: 0, to: displayValue(used) / 100).stroke(Color(usedColor(used)), style: StrokeStyle(lineWidth: width, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.5), value: used)
             }
