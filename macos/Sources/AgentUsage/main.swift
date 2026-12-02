@@ -91,12 +91,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         drag.onMove = { [weak self] in self?.follow() }
         drag.onDrop = { [weak self] in
             guard let self else { return }
-            UserDefaults.standard.set([orb.frame.origin.x, orb.frame.origin.y], forKey: "orbOrigin")
+            UserDefaults.standard.set([orb.frame.midX, orb.frame.midY], forKey: "orbCenter")
         }
         drag.makeMenu = { [unowned self] in makeMenu() }
         orb.contentView = drag
-        if let saved = UserDefaults.standard.array(forKey: "orbOrigin") as? [CGFloat], saved.count == 2 {
-            orb.setFrameOrigin(NSPoint(x: saved[0], y: saved[1]))
+        // 크기가 설정마다 달라서 중심을 저장한다. 왼쪽 아래를 저장하면 켤 때 72pt 에서 설정 크기로 키우며 밀린다.
+        if let saved = UserDefaults.standard.array(forKey: "orbCenter") as? [CGFloat], saved.count == 2 {
+            orb.setFrameOrigin(NSPoint(x: saved[0] - size / 2, y: saved[1] - size / 2))
         } else if let area = NSScreen.main?.visibleFrame {
             orb.setFrameOrigin(NSPoint(x: area.maxX - size - 24, y: area.minY + 24))
         }
@@ -281,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         orb.setFrame(NSRect(origin: origin, size: NSSize(width: size, height: size)), display: true)
         drag.frame = NSRect(x: 0, y: 0, width: size, height: size)
         if figure is OrbView { swapFigure(OrbView(frame: drag.bounds)) } else { figure.frame = drag.bounds }
-        UserDefaults.standard.set([origin.x, origin.y], forKey: "orbOrigin")
+        UserDefaults.standard.set([orb.frame.midX, orb.frame.midY], forKey: "orbCenter")
     }
 
     func characterCommand(_ arguments: [String], then next: @escaping () -> Void = {}) {
