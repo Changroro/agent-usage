@@ -1,7 +1,10 @@
 import base64
+import getpass
+import hashlib
 import json
 import os
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 import uuid
@@ -38,6 +41,8 @@ def from_iso(value):
 
 FIVE_HOURS = 18000
 WEEK = 604800
+BACKOFF_START = 300
+BACKOFF_MAX = 1800
 
 
 def window(label, used, reset_at, seconds):
@@ -222,11 +227,28 @@ def parse_claude_usage(usage):
     return windows
 
 
-def fetch_claude(account):
-    credentials = claude_paths(account.get("home"))[0]
+def claude_keychain_service(config_dir):
+    # Claude Code 의 맥 키체인 이름 규칙이다. 설정 폴더를 따로 준 계정은 sha256(폴더) 앞 8자가 붙는다.
+    return "Claude Code-credentials" + (f"-{hashlib.sha256(str(config_dir).encode()).hexdigest()[:8]}" if config_dir else "")
+
+
+def claude_oauth(config_dir):
+    if sys.platform == "darwin":
+        # Claude Code 는 맥에서 키체인을 먼저 읽고, 항목이 없을 때(종료 코드 44)만 파일을 쓴다.
+        result = subprocess.run(["security", "find-generic-password", "-a", os.environ.get("USER") or getpass.getuser(), "-w", "-s", claude_keychain_service(config_dir)],
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode == 0:
+            return json.loads(result.stdout).get("claudeAiOauth") or {}
+        if result.returncode != 44:
+            raise RuntimeError(t("키체인을 읽지 못했습니다: {v0}", v0=result.returncode))
+    credentials = claude_paths(config_dir)[0]
     if not credentials.exists():
         raise LoginExpired(t("로그인 필요"))
-    oauth = json.loads(credentials.read_text()).get("claudeAiOauth") or {}
+    return json.loads(credentials.read_text()).get("claudeAiOauth") or {}
+
+
+def fetch_claude(account):
+    oauth = claude_oauth(account.get("home"))
     if not oauth.get("accessToken") or oauth.get("expiresAt", 0) / 1000 < now().timestamp():
         raise LoginExpired(t("로그인 만료"))
     usage, _ = http_json("https://api.anthropic.com/api/oauth/usage", {"Authorization": f"Bearer {oauth['accessToken']}", "anthropic-beta": "oauth-2025-04-20"})
@@ -284,3 +306,38 @@ def fetch(account):
         return {"status": "limited", "error": str(error), "windows": []}
     except Exception as error:
         return {"status": "error", "error": str(error), "windows": []}
+
+
+def with_backoff(previous, fetched, backoff, now):
+    """429 를 받은 계정은 5분부터 두 배씩(최대 30분) 쉬고, 그동안 마지막 정상값을 보여 준다.
+    backoff 는 (다시 조회할 시각, 대기 초) 또는 None 이다. (보여 줄 보고, 새 backoff) 를 돌려준다."""
+    if fetched["status"] != "limited":
+        return fetched, None
+    seconds = min(BACKOFF_MAX, backoff[1] * 2) if backoff else BACKOFF_START
+    shown = previous if previous and previous["status"] == "ok" else fetched
+    return shown, (now + seconds, seconds)
+
+
+def headline(report):
+    """상단바·부채꼴·패널 줄에 보여 줄 한도. 평소엔 가장 짧은 한도다. 다 쓴 한도가 있으면 그보다 긴 한도 중 가장 짧은 것을,
+    더 긴 한도가 없으면 다 쓴 그 한도를 보여 준다. 길이가 같은 모델별 한도는 가장 많이 쓴 것을 쓴다."""
+    tiers = {}
+    for window in report.get("windows") or []:
+        if window["seconds"] not in tiers or window["used"] > tiers[window["seconds"]]["used"]:
+            tiers[window["seconds"]] = window
+    ordered = [tiers[seconds] for seconds in sorted(tiers)]
+    if not ordered:
+        return None
+    exhausted = [index for index, window in enumerate(ordered) if window["used"] >= 100]
+    return ordered[min(exhausted[-1] + 1, len(ordered) - 1)] if exhausted else ordered[0]
+
+
+def fetch_cached(account, previous, backoff, now, interval, force):
+    """429 대기 중이거나 갱신 주기가 안 지났으면 이전 보고를 돌려준다. (보여 줄 보고, 새 backoff) 를 돌려준다.
+    force 는 사용자가 누른 새로고침이다. 갱신 주기를 무시하지만 429 대기는 지킨다."""
+    if backoff and now < backoff[0]:
+        return previous or {"status": "limited", "error": t("대기"), "windows": []}, backoff
+    # 자동 갱신 타이머가 주기보다 조금 일찍 울려도 건너뛰지 않게 30초 여유를 둔다.
+    if not force and previous and now - previous.get("fetched_at", 0) < interval - 30:
+        return previous, backoff
+    return with_backoff(previous, {**fetch(account), "fetched_at": now}, backoff, now)

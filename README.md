@@ -53,6 +53,17 @@ This installs the system packages it needs (asks for your sudo password if any a
 
 Then sign in to the agents you use with their own CLI (`codex login`, `claude`, `agy`) and run `agent-usage`. Turn on *Start on login* in the settings to keep it running.
 
+### macOS (experimental)
+
+A native Swift version of the floating orb lives in `macos/`. It runs the same Python core through `uv` (`python -m agent_usage.cli`), so it needs Xcode (or the Command Line Tools) and `uv`.
+
+```bash
+macos/build.sh                       # builds macos/build/Agent Usage.app
+open "macos/build/Agent Usage.app"   # add --args --open to open the panel right away
+```
+
+On macOS, Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist. Settings, notifications, the menu bar and adding Antigravity accounts are Linux only for now.
+
 ## Usage
 
 | Action | Result |

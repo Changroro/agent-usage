@@ -53,6 +53,17 @@ curl -fsSL https://raw.githubusercontent.com/Changroro/agent-usage/main/install.
 
 그다음 쓰는 에이전트에 각 CLI로 로그인하고(`codex login`, `claude`, `agy`) `agent-usage`를 실행합니다. 계속 켜 두려면 설정에서 *로그인 시 자동 실행*을 켭니다.
 
+### macOS (실험)
+
+`macos/`에 떠 있는 동그라미의 Swift 버전이 있습니다. 같은 Python 코어를 `uv`로 실행하므로(`python -m agent_usage.cli`) Xcode(또는 Command Line Tools)와 `uv`가 필요합니다.
+
+```bash
+macos/build.sh                       # macos/build/Agent Usage.app 생성
+open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 패널도 바로 열림
+```
+
+맥에서는 Claude Code처럼 Claude 자격증명을 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다. 설정, 알림, 상단바, Antigravity 계정 추가는 아직 리눅스에서만 됩니다.
+
 ## 사용법
 
 | 조작 | 결과 |

@@ -124,5 +124,6 @@
   "한도 소진": "Limit used up",
   "한도 임박": "Near limit",
   "한도가 기준선을 넘으면 알려 줍니다": "Notify when a limit crosses the threshold",
-  "항상 위에 표시": "Always on top"
+  "항상 위에 표시": "Always on top",
+  "키체인을 읽지 못했습니다: {v0}": "Could not read the Keychain: {v0}"
 }

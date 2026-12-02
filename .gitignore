@@ -3,3 +3,5 @@ __pycache__/
 HANDOFF.md
 CLAUDE.md
 docs/development.md
+macos/.build/
+macos/build/
