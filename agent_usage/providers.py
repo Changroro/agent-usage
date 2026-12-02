@@ -148,6 +148,8 @@ def parse_codex_usage(usage):
         raise RuntimeError(t("Codex 사용량 정보가 없습니다."))
     windows = [window(window_label(source["limit_window_seconds"]), source.get("used_percent"), from_epoch(source.get("reset_at")), source["limit_window_seconds"])
                for source in (rate.get("primary_window"), rate.get("secondary_window")) if source]
+    # 일반 모델 요청을 막는 한도는 기본 5h·주간뿐이다. CLIProxy 쿨다운 해제 판단에 쓴다.
+    blocked = any(item["used"] >= 100 for item in windows)
     for extra in usage.get("additional_rate_limits") or []:
         for source in (extra.get("rate_limit") or {}).get("primary_window"), (extra.get("rate_limit") or {}).get("secondary_window"):
             if source:
@@ -155,7 +157,7 @@ def parse_codex_usage(usage):
                                       source["limit_window_seconds"]))
     if not windows:
         raise RuntimeError(t("Codex 사용량 창이 없습니다."))
-    return {"plan": usage.get("plan_type"), "windows": windows,
+    return {"plan": usage.get("plan_type"), "windows": windows, "blocked": blocked,
             "reset_count": (usage.get("rate_limit_reset_credits") or {}).get("available_count", 0)}
 
 

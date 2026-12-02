@@ -76,6 +76,10 @@ Tokens are only sent to each agent's own API. The widget never refreshes tokens 
 
 The image limit is read from the headers of an image request with an empty prompt. The server rejects it, so no image is generated.
 
+### Clearing CLIProxyAPI cooldowns (optional)
+
+[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) locks a Codex account until the reset time from a 429. If you use a reset credit or OpenAI resets the limit early, the proxy does not notice. Put a management key in `~/.config/agent-usage/cliproxy.json` (`{"base_url": "http://127.0.0.1:8317", "management_key": "..."}`, or `CLIPROXY_BASE_URL` and `CLIPROXY_MANAGEMENT_KEY`), and on each refresh the widget calls `reset-quota` for accounts that OpenAI reports as open but the proxy still sees at 100%. Without this file it does nothing.
+
 ## Development
 
 ```bash
