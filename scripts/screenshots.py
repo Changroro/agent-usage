@@ -67,6 +67,7 @@ def main():
     widget.Bubble.show_all = lambda self: None
     widget.App.refresh = lambda self, *_args: True
     app = widget.App()
+    app.bubble.size = widget.DEFAULT_SETTINGS["size"]  # 사용자 설정과 상관없이 기본 크기로 찍는다.
     for indicator in app.indicators.values():
         indicator.set_status(widget.AyatanaAppIndicator3.IndicatorStatus.PASSIVE)
     app.accounts, app.reports = ACCOUNTS, REPORTS
@@ -91,14 +92,14 @@ def main():
     size = 2 * widget.Fan.HALF
     fan = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     app.fan.draw(None, cairo.Context(fan))
-    bubble = cairo.ImageSurface(cairo.FORMAT_ARGB32, widget.Bubble.SIZE, widget.Bubble.SIZE)
-    widget.draw_orb(cairo.Context(bubble), widget.Bubble.SIZE, 0, widget.load_orb(widget.Bubble.SIZE))
+    bubble = cairo.ImageSurface(cairo.FORMAT_ARGB32, app.bubble.size, app.bubble.size)
+    widget.draw_orb(cairo.Context(bubble), app.bubble.size, 0, widget.load_orb(app.bubble.size))
     # 오브 중심을 (210, 190) 에 두고 420x250 으로 자른다.
     left, top = 210 - widget.Fan.HALF, 190 - widget.Fan.HALF
     surface, context = background(420, 250)
     context.set_source_surface(fan, left, top)
     context.paint()
-    context.set_source_surface(bubble, left + widget.Fan.HALF - widget.Bubble.SIZE / 2, top + widget.Fan.HALF - widget.Bubble.SIZE / 2)
+    context.set_source_surface(bubble, left + widget.Fan.HALF - app.bubble.size / 2, top + widget.Fan.HALF - app.bubble.size / 2)
     context.paint()
     surface.write_to_png(str(OUT / "fan.png"))
 

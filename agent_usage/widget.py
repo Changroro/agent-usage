@@ -26,7 +26,8 @@ ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
 AUTOSTART = Path.home() / ".config" / "autostart" / "agent-usage.desktop"
 REFRESH_CHOICES = (2, 5, 10, 15, 30)
 DEFAULT_SETTINGS = {"refresh_minutes": 5, "display": "used", "agents": ["codex", "claude", "antigravity"], "indicators": True, "language": "system",
-                    "alerts": False, "alert_threshold": 90, "all_accounts": False, "character": characters.ORB}
+                    "alerts": False, "alert_threshold": 90, "all_accounts": False, "character": characters.ORB,
+                    "size": 72, "opacity": 100, "always_on_top": True}
 TWEEN_SECONDS = 0.5
 ORB_FPS = 30
 REVEAL_MS = 220
@@ -38,7 +39,25 @@ NAMES = {"codex": "Codex", "claude": "Claude", "antigravity": "Antigravity"}
 ICONS = {"codex": "openai", "claude": "claude-color", "antigravity": "antigravity-color"}
 CSS = b"""
 .panel { background: #1f1f1f; color: #e8e8e8; border: 1px solid #3a3a3a; border-radius: 10px; font-size: 13px; }
-.manager { background: #1f1f1f; color: #e8e8e8; }
+.manager { background: #1c1c1f; color: #e8e8ea; }
+.manager stacksidebar, .manager stacksidebar list { background: #202024; border: 0; }
+.manager stacksidebar row { padding: 9px 12px; margin: 2px 8px; border-radius: 8px; color: #bdbdc4; }
+.manager stacksidebar row:selected { background: #3a3f4b; color: #ffffff; font-weight: 600; }
+.manager scrolledwindow, .manager viewport { background: #1c1c1f; border: 0; }
+.heading { font-size: 16px; font-weight: 700; }
+.setting { background: #26262b; border-radius: 8px; padding: 10px 12px; min-height: 26px; }
+.preview { background: #141417; border-radius: 10px; padding: 10px; }
+.state { background: #26262b; border: 1px solid #3a3a42; border-radius: 6px; padding: 4px 9px; color: #cccccc; box-shadow: none; font-size: 12px; }
+.state.active { background: #3a3f4b; border-color: #4b8cf5; color: #ffffff; }
+.card { background: #26262b; border-radius: 10px; border: 2px solid transparent; }
+.card.active { border-color: #4b8cf5; }
+.card.drop { background: transparent; border: 2px dashed #4a4a54; }
+.card-name { font-size: 12px; font-weight: 600; }
+.thumb { background: #1a1a1e; border-radius: 6px; }
+.badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #2f3a52; color: #9ec1ff; }
+.use { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #4b8cf5; color: #ffffff; font-weight: 700; }
+.pill.primary { background: #4b8cf5; border-color: #4b8cf5; color: #ffffff; font-weight: 600; }
+.plus { font-size: 22px; color: #4b8cf5; }
 .title { font-weight: 700; font-size: 14px; }
 .muted { color: #9a9a9a; }
 .small { font-size: 12px; }
@@ -338,20 +357,64 @@ def draw_orb(context, size, seconds, variants):
         context.paint_with_alpha(progress)
 
 
-def load_orb(pixels):
+def orb_surface(pixels):
     pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(str(ASSET_DIR / "orb.png"), pixels, pixels)
-    orb = Gdk.cairo_surface_create_from_pixbuf(pixbuf, 1, None)
+    return Gdk.cairo_surface_create_from_pixbuf(pixbuf, 1, None)
+
+
+def load_orb(pixels):
+    orb = orb_surface(pixels)
     return [shift_hue(orb, delta) for delta in ELEMENTS]
 
 
-class Bubble(Gtk.Window):
-    SIZE = 72
+def character_view():
+    """캐릭터용 투명 웹뷰. clawd 테마의 CSS 애니메이션 SVG 때문에 웹 엔진으로 그리고, JS 는 끈다."""
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import WebKit2
+    view = WebKit2.WebView(settings=WebKit2.Settings(enable_javascript=False, allow_file_access_from_file_urls=True))
+    view.set_background_color(Gdk.RGBA(red=0, green=0, blue=0, alpha=0))
+    return view
 
+
+def draw_checker(context, width, height, cell=8):
+    """미리보기 바탕. 캐릭터의 투명한 부분이 보이게 체크무늬를 깐다."""
+    for row in range(math.ceil(height / cell)):
+        for column in range(math.ceil(width / cell)):
+            shade = 0.165 if (row + column) % 2 else 0.137
+            context.set_source_rgb(shade, shade, shade + 0.02)
+            context.rectangle(column * cell, row * cell, cell, cell)
+            context.fill()
+
+
+def thumbnail_pixbuf(character, size):
+    """평상시 그림의 첫 장면을 size 정사각형 안에 맞춘 GdkPixbuf. 설정 카드용이라 움직이지 않는다."""
+    folder = character["folder"]
+    if character["kind"] == "pet":
+        sheet = GdkPixbuf.Pixbuf.new_from_file(str(folder / character["sheet"]))
+        return fit_pixbuf(sheet.new_subpixbuf(0, 0, *characters.PET_CELL), size)
+    path = str(folder / character["files"]["normal"])
+    if not character["crop"]:
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True)
+    left, top, width, height, ratio = character["crop"]
+    image_width = max(1, round(size / max(width, height * ratio)))
+    image = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, image_width, max(1, round(image_width * ratio)), False)
+    x, y = min(image.get_width() - 1, max(0, round(left * image.get_width()))), min(image.get_height() - 1, max(0, round(top * image.get_height())))
+    w = max(1, min(image.get_width() - x, round(width * image.get_width())))
+    h = max(1, min(image.get_height() - y, round(height * image.get_height())))
+    return fit_pixbuf(image.new_subpixbuf(x, y, w, h), size)
+
+
+def fit_pixbuf(pixbuf, size):
+    scale = size / max(pixbuf.get_width(), pixbuf.get_height())
+    return pixbuf.scale_simple(max(1, round(pixbuf.get_width() * scale)), max(1, round(pixbuf.get_height() * scale)), GdkPixbuf.InterpType.BILINEAR)
+
+class Bubble(Gtk.Window):
     def __init__(self, app):
         super().__init__(type=Gtk.WindowType.TOPLEVEL, title="agent-usage-bubble")
         self.app = app
+        self.size = app.settings["size"]
+        self.orb_job = 0
         self.set_decorated(False)
-        self.set_keep_above(True)
         self.stick()
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
@@ -360,8 +423,8 @@ class Bubble(Gtk.Window):
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_visual(self.get_screen().get_rgba_visual())
         self.set_app_paintable(True)
-        self.set_default_size(self.SIZE, self.SIZE)
-        self.set_size_request(self.SIZE, self.SIZE)
+        self.set_default_size(self.size, self.size)
+        self.set_size_request(self.size, self.size)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
         self.pressed = None
         self.connect("draw", self.draw)
@@ -370,7 +433,7 @@ class Bubble(Gtk.Window):
         self.connect("button-release-event", self.release)
         self.connect("configure-event", self.moved)
         self.menu = self.make_menu()
-        self.orb = load_orb(self.SIZE * self.get_scale_factor())
+        self.orb = load_orb(self.size * self.get_scale_factor())
         self.view = None
         self.character = None
         self.mood = "normal"
@@ -378,10 +441,11 @@ class Bubble(Gtk.Window):
         saved = app.state.get("bubble")
         if not saved:
             area = Gdk.Display.get_default().get_primary_monitor().get_workarea()
-            saved = (area.x + area.width - self.SIZE - 24, area.y + area.height - self.SIZE - 24)
+            saved = (area.x + area.width - self.size - 24, area.y + area.height - self.size - 24)
         # 끄는 중에는 get_position 이 늦게 갱신돼서 configure-event 좌표를 따로 들고 있는다.
         self.position = tuple(saved)
         self.move(*saved)
+        self.apply_look()
         self.show_all()
 
     def draw(self, _widget, context):
@@ -390,7 +454,7 @@ class Bubble(Gtk.Window):
             context.set_source_rgba(0, 0, 0, 0)
             context.paint()
             return False
-        draw_orb(context, self.SIZE, GLib.get_monotonic_time() / 1e6, self.orb)
+        draw_orb(context, self.size, GLib.get_monotonic_time() / 1e6, self.orb)
 
     def tick(self):
         if self.get_visible() and not self.view:
@@ -404,10 +468,7 @@ class Bubble(Gtk.Window):
         self.view = None
         self.character = character
         if character:
-            gi.require_version("WebKit2", "4.1")
-            from gi.repository import WebKit2
-            self.view = WebKit2.WebView(settings=WebKit2.Settings(enable_javascript=False, allow_file_access_from_file_urls=True))
-            self.view.set_background_color(Gdk.RGBA(red=0, green=0, blue=0, alpha=0))
+            self.view = character_view()
             # 웹뷰가 누르기·끌기를 먹지 않게 위에 덮어 창으로 넘긴다.
             cover = Gtk.EventBox(above_child=True, visible_window=False)
             cover.add(self.view)
@@ -416,6 +477,45 @@ class Bubble(Gtk.Window):
             self.load_page()
         self.queue_draw()
 
+    def apply_look(self):
+        """설정의 크기·투명도·항상 위를 창에 반영한다. 크기는 가운데를 기준으로 바꾸고 작업 영역 안에 둔다."""
+        settings = self.app.settings
+        self.set_keep_above(settings["always_on_top"])
+        Gtk.Widget.set_opacity(self, settings["opacity"] / 100)
+        if settings["size"] == self.size:
+            return
+        center_x, center_y = self.center()
+        self.size = settings["size"]
+        area = self.app.workarea_at(center_x, center_y)
+        x = min(max(round(center_x - self.size / 2), area.x), area.x + area.width - self.size)
+        y = min(max(round(center_y - self.size / 2), area.y), area.y + area.height - self.size)
+        self.set_size_request(self.size, self.size)
+        self.resize(self.size, self.size)
+        self.position = (x, y)
+        self.move(x, y)
+        self.app.state["bubble"] = [x, y]
+        self.load_page()
+        self.reload_orb()
+
+    def reload_orb(self):
+        """크기를 끄는 동안 매번 다시 만들지 않게 잠깐 기다렸다가, 오래 걸리는 색 돌리기는 스레드에서 한다."""
+        self.orb_job += 1
+        job = self.orb_job
+
+        def start():
+            if job != self.orb_job:
+                return False
+            orb = orb_surface(self.size * self.get_scale_factor())
+
+            def work():
+                variants = [shift_hue(orb, delta) for delta in ELEMENTS]
+                GLib.idle_add(lambda: job == self.orb_job and setattr(self, "orb", variants) or False)
+
+            threading.Thread(target=work, daemon=True).start()
+            return False
+
+        GLib.timeout_add(400, start)
+
     def set_mood(self, mood):
         if mood != self.mood:
             self.mood = mood
@@ -423,7 +523,7 @@ class Bubble(Gtk.Window):
 
     def load_page(self):
         if self.view:
-            self.view.load_html(characters.page(self.character, self.mood, self.SIZE), self.character["folder"].as_uri() + "/")
+            self.view.load_html(characters.page(self.character, self.mood, self.size), self.character["folder"].as_uri() + "/")
 
     def press(self, _widget, event):
         if event.button == 1:
@@ -457,11 +557,11 @@ class Bubble(Gtk.Window):
 
     def anchor(self):
         x, y = self.position
-        return x, y, self.SIZE, self.SIZE
+        return x, y, self.size, self.size
 
     def center(self):
         x, y = self.position
-        return x + self.SIZE / 2, y + self.SIZE / 2
+        return x + self.size / 2, y + self.size / 2
 
     def make_menu(self):
         menu = Gtk.Menu()
@@ -538,7 +638,7 @@ def fan_angles(bubble_center, area, radius=80, item=(32, 62, 22), count=3, sprea
 
 
 class Fan(Gtk.Window):
-    RADIUS = 80
+    GAP = 44  # 오브 가장자리에서 부채꼴 동그라미 중심까지
     DISC = 22
     HALF = 300
     PILL = (64, 34)
@@ -566,7 +666,7 @@ class Fan(Gtk.Window):
         items = self.app.fan_items()
         above = self.DISC + self.PILL[1] + 6
         radius, angles = fan_layout((center_x, center_y), (area.x, area.y, area.width, area.height), (self.PILL[0] / 2, above, self.DISC),
-                                    len(items), self.RADIUS, self.HALF - above)
+                                    len(items), round(self.app.bubble.size / 2 + self.GAP), self.HALF - above)
         result = []
         for index, ((provider, account, number), angle) in enumerate(zip(items, angles)):
             # 항목마다 조금씩 늦게 나오게 한다. 항목이 많아도 전체 시간이 늘지 않게 간격을 줄인다.
@@ -741,6 +841,7 @@ class App:
         self.revealers = {}
         self.revealing = None
         self.settings_window = None
+        self.settings_tab = "general"
         self.ticket_lists = set()
         self.loading = False
         self.sort_by_usage = True
@@ -838,7 +939,7 @@ class App:
             elif kind == "reset":
                 body = t("한도가 초기화됐습니다")
             else:
-                body = f"{t('남은 양') if SHOW_REMAINING else t('사용률')} {percent_text(window['used'])}"
+                body = (t("남은 양") if SHOW_REMAINING else t("사용률")) + " " + percent_text(window["used"])
             if len(self.provider_accounts(provider)) > 1:
                 account = next((item for item in self.accounts if self.key(item) == (provider, account_id)), None)
                 body += f" · {account['label']}" if account else ""
@@ -1389,103 +1490,146 @@ class App:
         box.pack_start(actions, False, False, 0)
         return box
 
-    def open_settings(self):
+    def open_settings(self, tab=None):
+        """설정 창. 이미 열려 있으면 그 자리에서 내용만 다시 만들어 창이 움직이지 않는다."""
         self.close_panel()
-        if self.settings_window:
-            self.settings_window.destroy()
-        manager = self.settings_window = Gtk.Window(title=t("설정"))
-        manager.connect("destroy", lambda window: self.settings_window is window and setattr(self, "settings_window", None))
-        manager.set_default_size(500, -1)
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
-        outer.pack_start(label(t("표시"), "title"), False, False, 0)
-        outer.pack_start(self.choice_row(t("언어"), "language", (("system", t("시스템")), ("ko", "한국어"), ("en", "English"))), False, False, 0)
-        outer.pack_start(self.choice_row(t("사용량 표시"), "display", (("used", t("사용률")), ("remaining", t("남은 양")))), False, False, 0)
-        outer.pack_start(self.switch_row(t("상단바 아이콘"), self.settings["indicators"], lambda on: self.change("indicators", on)), False, False, 0)
-        outer.pack_start(self.switch_row(t("모든 계정 표시"), self.settings["all_accounts"], lambda on: self.change("all_accounts", on)), False, False, 0)
-        outer.pack_start(self.character_rows(manager), False, False, 0)
-        outer.pack_start(self.separator(), False, False, 0)
-        outer.pack_start(label(t("동작"), "title"), False, False, 0)
-        outer.pack_start(self.choice_row(t("갱신 주기"), "refresh_minutes", tuple((minutes, t("{v0}분", v0=minutes)) for minutes in REFRESH_CHOICES)), False, False, 0)
-        outer.pack_start(self.switch_row(t("로그인 시 자동 실행"), AUTOSTART.exists(), self.set_autostart), False, False, 0)
-        threshold = self.threshold_row()
-        outer.pack_start(self.switch_row(t("사용량 알림"), self.settings["alerts"],
-                                         lambda on: (self.change("alerts", on), threshold.set_sensitive(on))), False, False, 0)
-        outer.pack_start(threshold, False, False, 0)
-        outer.pack_start(self.separator(), False, False, 0)
-        outer.pack_start(label(t("에이전트와 계정"), "title"), False, False, 0)
-        for provider in NAMES:
-            head = Gtk.Box(spacing=8)
-            head.pack_start(icon(provider, 18), False, False, 0)
-            head.pack_start(label(NAMES[provider], "percent"), True, True, 0)
-            switch = Gtk.Switch(active=provider in self.settings["agents"], valign=Gtk.Align.CENTER)
-            switch.set_tooltip_text(t("표시"))
-            switch.connect("notify::active", lambda switch, _param, provider=provider: self.show_agent(provider, switch.get_active()))
-            head.pack_end(switch, False, False, 0)
-            outer.pack_start(head, False, False, 0)
-            for account in self.provider_accounts(provider):
-                outer.pack_start(self.manager_row(manager, account), False, False, 0)
-            add = Gtk.Box(spacing=8)
-            name = Gtk.Entry(placeholder_text=t("새 계정 이름(선택)"))
-            add.pack_start(name, True, True, 0)
-            button = Gtk.Button(label=t("계정 추가"))
-            button.get_style_context().add_class("pill")
-            button.connect("clicked", lambda _button, provider=provider, name=name: self.add_account(manager, provider, name.get_text().strip()))
-            add.pack_start(button, False, False, 0)
-            outer.pack_start(add, False, False, 0)
+        self.settings_tab = tab or self.settings_tab
+        manager = self.settings_window
+        fresh = manager is None
+        if fresh:
+            manager = self.settings_window = Gtk.Window(title=t("agent-usage 설정"))
+            manager.connect("destroy", lambda window: self.settings_window is window and setattr(self, "settings_window", None))
+            manager.set_default_size(720, 520)
+        elif manager.get_child():
+            manager.remove(manager.get_child())
+        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        for name, title, build in (("general", "⚙  " + t("일반"), self.general_page), ("character", "🐾  " + t("캐릭터"), self.character_page),
+                                   ("usage", "📊  " + t("사용량·알림"), self.usage_page), ("agents", "👤  " + t("에이전트와 계정"), self.agents_page)):
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            scroller.add(build(manager))
+            stack.add_titled(scroller, name, title)
+        sidebar = Gtk.StackSidebar(stack=stack)
+        sidebar.set_size_request(170, -1)
         frame = Gtk.Box()
         frame.get_style_context().add_class("manager")
-        frame.pack_start(outer, True, True, 0)
+        frame.pack_start(sidebar, False, False, 0)
+        frame.pack_start(stack, True, True, 0)
         manager.add(frame)
-        # 상세 패널처럼 펼친 동그라미 전체(접혀 있으면 오브) 바깥에 연다. 지정하지 않으면 GNOME 이 빈자리를 골라 좌상단에 놓는다.
-        anchor = self.fan.anchor() if self.fan.opened else self.bubble.anchor()
-        area = self.workarea_at(*anchor[:2])
         frame.show_all()
-        size = manager.get_preferred_size()[1]
-        width = max(size.width, manager.get_default_size()[0])
-        manager.move(*panel_origin(anchor, (width, size.height), (area.x, area.y, area.width, area.height)))
+        # 보이는 자식만 고를 수 있어서 show_all 뒤에 탭을 고른다.
+        stack.set_visible_child_name(self.settings_tab)
+        stack.connect("notify::visible-child-name", lambda stack, _param: setattr(self, "settings_tab", stack.get_visible_child_name()))
+        if fresh:
+            # 상세 패널처럼 펼친 동그라미 전체(접혀 있으면 오브) 바깥에 연다. 지정하지 않으면 GNOME 이 빈자리를 골라 좌상단에 놓는다.
+            anchor = self.fan.anchor() if self.fan.opened else self.bubble.anchor()
+            area = self.workarea_at(*anchor[:2])
+            manager.move(*panel_origin(anchor, manager.get_default_size(), (area.x, area.y, area.width, area.height)))
         manager.show_all()
 
-    def switch_row(self, text, active, callback):
-        row = Gtk.Box(spacing=8)
-        row.pack_start(label(text), True, True, 0)
+    def settings_page(self, title):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=18, margin_bottom=18, margin_start=22, margin_end=22)
+        if title:
+            page.pack_start(label(title, "heading"), False, False, 0)
+        return page
+
+    def setting_row(self, text, control, hint=None, side_hint=None):
+        row = Gtk.Box(spacing=12)
+        row.get_style_context().add_class("setting")
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        words.pack_start(label(text), False, False, 0)
+        if hint:
+            words.pack_start(label(hint, "muted", "tiny"), False, False, 0)
+        row.pack_start(words, True, True, 0)
+        row.pack_end(control, False, False, 0)
+        if side_hint:
+            row.pack_end(label(side_hint, "muted", "tiny"), False, False, 0)
+        return row
+
+    def switch(self, active, callback):
         switch = Gtk.Switch(active=active, valign=Gtk.Align.CENTER)
         switch.connect("notify::active", lambda switch, _param: callback(switch.get_active()))
-        row.pack_end(switch, False, False, 0)
-        return row
+        return switch
 
-    def threshold_row(self):
-        row = Gtk.Box(spacing=8)
-        row.pack_start(label(t("알림 기준선")), False, False, 0)
-        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 50, 100, 5)
-        scale.set_value(self.settings["alert_threshold"])
-        scale.set_inverted(SHOW_REMAINING)
-        scale.set_value_pos(Gtk.PositionType.RIGHT)
-        scale.connect("format-value", lambda _scale, value: t("남은 양 {v0}% 이하", v0=100 - round(value)) if SHOW_REMAINING
-                      else t("사용률 {v0}% 이상", v0=round(value)))
-        # 끌기는 단위에 맞춰 멈추지 않아서 5% 단위로 반올림해 저장한다.
-        scale.connect("value-changed", lambda scale: self.change_threshold(scale))
-        row.pack_start(scale, True, True, 0)
-        row.set_sensitive(self.settings["alerts"])
-        return row
-
-    def change_threshold(self, scale):
-        value = round(scale.get_value() / 5) * 5
-        if value != scale.get_value():
-            scale.set_value(value)
-        elif value != self.settings["alert_threshold"]:
-            self.change("alert_threshold", value)
-
-    def choice_row(self, text, name, choices):
-        row = Gtk.Box(spacing=8)
-        row.pack_start(label(text), True, True, 0)
-        combo = Gtk.ComboBoxText()
+    def combo(self, name, choices):
+        combo = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
         for value, title in choices:
             combo.append(str(value), title)
         combo.set_active_id(str(self.settings[name]))
         values = {str(value): value for value, _title in choices}
         combo.connect("changed", lambda combo: self.change(name, values[combo.get_active_id()]))
-        row.pack_end(combo, False, False, 0)
-        return row
+        return combo
+
+    def slider(self, name, low, high, step, text, inverted=False):
+        box = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
+        scale.set_draw_value(False)
+        scale.set_inverted(inverted)
+        scale.set_size_request(130, -1)
+        scale.set_value(self.settings[name])
+        value = label(text(self.settings[name]), "muted", "small")
+
+        def moved(scale):
+            # 끌기는 단위에 맞춰 멈추지 않아서 step 단위로 반올림해 저장한다.
+            number = low + round((scale.get_value() - low) / step) * step
+            value.set_text(text(number))
+            if number != self.settings[name]:
+                self.change(name, number)
+
+        scale.connect("value-changed", moved)
+        box.pack_start(scale, False, False, 0)
+        box.pack_start(value, False, False, 0)
+        return box
+
+    def button(self, text, callback, *classes):
+        button = Gtk.Button(label=text, valign=Gtk.Align.CENTER)
+        for name in ("pill", *classes):
+            button.get_style_context().add_class(name)
+        button.connect("clicked", lambda *_args: callback())
+        return button
+
+    def general_page(self, _manager):
+        page = self.settings_page(t("일반"))
+        page.pack_start(self.setting_row(t("언어"), self.combo("language", (("system", t("시스템 설정")), ("ko", "한국어"), ("en", "English")))), False, False, 0)
+        page.pack_start(self.setting_row(t("로그인 시 자동 실행"), self.switch(AUTOSTART.exists(), self.set_autostart),
+                                         t("컴퓨터를 켜면 위젯이 함께 뜹니다")), False, False, 0)
+        page.pack_start(self.setting_row(t("상단바 아이콘"), self.switch(self.settings["indicators"], lambda on: self.change("indicators", on)),
+                                         t("상단바에 사용률 숫자를 표시합니다 (리눅스)")), False, False, 0)
+        page.pack_start(self.setting_row(t("갱신 주기"), self.combo("refresh_minutes", tuple((minutes, t("{v0}분", v0=minutes)) for minutes in REFRESH_CHOICES))),
+                        False, False, 0)
+        return page
+
+    def usage_page(self, _manager):
+        page = self.settings_page(t("사용량·알림"))
+        page.pack_start(self.setting_row(t("표시 방식"), self.combo("display", (("used", t("사용한 양")), ("remaining", t("남은 양"))))), False, False, 0)
+        page.pack_start(self.setting_row(t("모든 계정 표시"), self.switch(self.settings["all_accounts"], lambda on: self.change("all_accounts", on)),
+                                         t("부채꼴에 에이전트별 모든 계정을 펼칩니다")), False, False, 0)
+        page.pack_start(self.setting_row(t("알림"), self.switch(self.settings["alerts"], lambda on: self.change("alerts", on)),
+                                         t("한도가 기준선을 넘으면 알려 줍니다")), False, False, 0)
+        threshold = self.slider("alert_threshold", 50, 100, 5, lambda value: t("남은 양 {v0}% 이하", v0=100 - value) if SHOW_REMAINING else f"{value}%",
+                                inverted=SHOW_REMAINING)
+        page.pack_start(self.setting_row(t("기준선"), threshold, t("캐릭터의 '한도 임박' 모습도 이 값을 씁니다")), False, False, 0)
+        return page
+
+    def agents_page(self, manager):
+        page = self.settings_page(t("에이전트와 계정"))
+        for provider in NAMES:
+            row = Gtk.Box(spacing=10)
+            row.get_style_context().add_class("setting")
+            row.pack_start(icon(provider, 20), False, False, 0)
+            row.pack_start(label(NAMES[provider]), True, True, 0)
+            row.pack_end(self.switch(provider in self.settings["agents"], lambda on, provider=provider: self.show_agent(provider, on)), False, False, 0)
+            page.pack_start(row, False, False, 0)
+            accounts_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=30)
+            for account in self.provider_accounts(provider):
+                accounts_box.pack_start(self.manager_row(manager, account), False, False, 0)
+            add = Gtk.Box(spacing=8)
+            name = Gtk.Entry(placeholder_text=t("새 계정 이름(선택)"))
+            add.pack_start(name, True, True, 0)
+            add.pack_start(self.button(t("계정 추가"), lambda provider=provider, name=name: self.add_account(manager, provider, name.get_text().strip())),
+                           False, False, 0)
+            accounts_box.pack_start(add, False, False, 0)
+            page.pack_start(accounts_box, False, False, 4)
+        return page
 
     def change(self, name, value):
         self.settings[name] = value
@@ -1501,6 +1645,9 @@ class App:
             self.schedule()
         elif name == "character":
             self.apply_character()
+            GLib.idle_add(lambda: self.settings_window and self.open_settings() or False)
+        elif name in ("size", "opacity", "always_on_top"):
+            self.bubble.apply_look()
         elif name == "display":
             GLib.idle_add(lambda: self.settings_window and self.open_settings() or False)
         self.apply_display()
@@ -1530,7 +1677,7 @@ class App:
             save.connect("clicked", lambda *_args: (accounts.rename_account(self.state, account["id"], name.get_text().strip()), self.refresh()))
             row.pack_start(save, False, False, 0)
         else:
-            row.pack_start(label(f"{account['label']}  ·  {t('시스템')}", expand=True), True, True, 0)
+            row.pack_start(label(account["label"] + "  ·  " + t("시스템"), expand=True), True, True, 0)
         again = Gtk.Button(label=t("다시 로그인"))
         again.get_style_context().add_class("pill")
         again.connect("clicked", lambda *_args: self.login(lambda: accounts.relogin(account)))
@@ -1576,32 +1723,154 @@ class App:
             self.bubble.show_character(None)
             Notify.Notification.new("agent-usage", t("캐릭터를 불러오지 못해 오브로 표시합니다: {v0}", v0=error), None).show()
 
-    def character_rows(self, manager):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    def character_page(self, manager):
+        page = self.settings_page(None)
         good, broken = characters.installed()
         current = self.settings["character"] if self.settings["character"] in good else characters.ORB
-        row = Gtk.Box(spacing=8)
-        row.pack_start(label(t("캐릭터")), True, True, 0)
-        remove = Gtk.Button(label=t("삭제"), sensitive=current != characters.ORB)
-        remove.get_style_context().add_class("pill")
-        remove.connect("clicked", lambda *_args: self.remove_character(manager, self.settings["character"]))
-        row.pack_end(remove, False, False, 0)
-        add = Gtk.Button(label=t("zip 가져오기"))
-        add.get_style_context().add_class("pill")
-        add.connect("clicked", lambda *_args: self.import_character(manager))
-        row.pack_end(add, False, False, 0)
-        combo = Gtk.ComboBoxText()
-        combo.append(characters.ORB, t("오브"))
+        page.pack_start(self.preview(good.get(current)), False, False, 0)
+        head = Gtk.Box(spacing=6)
+        head.pack_start(label(t("캐릭터"), "title"), True, True, 0)
+        head.pack_end(self.button(t("zip 가져오기"), lambda: self.import_character(manager), "primary"), False, False, 0)
+        head.pack_end(self.button(t("폴더 열기"), lambda: self.open_character_folder(manager)), False, False, 0)
+        page.pack_start(head, False, False, 4)
+        cards = Gtk.FlowBox(min_children_per_line=4, max_children_per_line=4, homogeneous=True, selection_mode=Gtk.SelectionMode.NONE,
+                            column_spacing=10, row_spacing=10)
+        cards.add(self.character_card(manager, characters.ORB, None, current))
         for name, character in good.items():
-            combo.append(name, character["name"])
-        combo.set_active_id(current)
-        combo.connect("changed", lambda combo: (self.change("character", combo.get_active_id()),
-                                                remove.set_sensitive(combo.get_active_id() != characters.ORB)))
-        row.pack_end(combo, False, False, 0)
-        box.pack_start(row, False, False, 0)
+            cards.add(self.character_card(manager, name, character, current))
+        cards.add(self.drop_card(manager))
+        page.pack_start(cards, False, False, 0)
         for name, reason in broken.items():
-            box.pack_start(label(t("캐릭터 {v0} 를 쓸 수 없습니다: {v1}", v0=name, v1=reason), "warning", "small"), False, False, 0)
+            page.pack_start(label(t("캐릭터 {v0} 를 쓸 수 없습니다: {v1}", v0=name, v1=reason), "warning", "small"), False, False, 0)
+        sliders = Gtk.Box(spacing=8, homogeneous=True)
+        sliders.pack_start(self.setting_row(t("크기"), self.slider("size", 48, 200, 4, lambda value: f"{value}pt")), True, True, 0)
+        sliders.pack_start(self.setting_row(t("투명도"), self.slider("opacity", 30, 100, 5, lambda value: f"{value}%")), True, True, 0)
+        page.pack_start(sliders, False, False, 0)
+        page.pack_start(self.setting_row(t("항상 위에 표시"), self.switch(self.settings["always_on_top"], lambda on: self.change("always_on_top", on)),
+                                         side_hint=t("끄면 다른 창 뒤로 갈 수 있습니다")), False, False, 0)
+        return page
+
+    def kind_badge(self, character):
+        text = t("기본") if not character else t("clawd 테마") if character["kind"] == "theme" else "Codex Pet"
+        badge = label(text, "badge", xalign=0.5)
+        badge.set_halign(Gtk.Align.CENTER)
+        return badge
+
+    def preview(self, character):
+        """선택한 캐릭터를 움직이는 그림으로 보여 주고, 상태 버튼으로 상태별 모습을 바꿔 본다."""
+        box = Gtk.Box(spacing=14)
+        box.get_style_context().add_class("preview")
+        stage = Gtk.Overlay()
+        board = Gtk.DrawingArea()
+        board.set_size_request(150, 120)
+        stage.add(board)
+        if character:
+            view = character_view()
+            view.set_size_request(120, 120)
+            view.set_halign(Gtk.Align.CENTER)
+            view.set_valign(Gtk.Align.CENTER)
+            stage.add_overlay(view)
+            board.connect("draw", lambda _board, context: draw_checker(context, 150, 120))
+            show = lambda mood: view.load_html(characters.page(character, mood, 120), character["folder"].as_uri() + "/")
+        else:
+            def draw(_board, context):
+                draw_checker(context, 150, 120)
+                context.translate(27, 12)
+                context.push_group()
+                draw_orb(context, 96, GLib.get_monotonic_time() / 1e6, self.bubble.orb)
+                context.pop_group_to_source()
+                context.paint()
+
+            board.connect("draw", draw)
+            GLib.timeout_add(1000 // ORB_FPS, lambda: board.queue_draw() or board.get_parent() is not None)
+            show = lambda _mood: None
+        box.pack_start(stage, False, False, 0)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
+        title = Gtk.Box(spacing=8)
+        title.pack_start(label(character["name"] if character else t("오브"), "title"), False, False, 0)
+        title.pack_start(self.kind_badge(character), False, False, 0)
+        side.pack_start(title, False, False, 0)
+        side.pack_start(label(t("상태를 눌러 모습을 미리 봅니다") if character else t("오브는 사용량과 상관없이 같은 모습입니다"), "muted", "tiny"), False, False, 0)
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        buttons = {}
+
+        def pick(mood):
+            for name, button in buttons.items():
+                (button.get_style_context().add_class if name == mood else button.get_style_context().remove_class)("active")
+            show(mood)
+
+        moods = (("normal", t("평상시")), ("refreshing", t("새로고침 중")), ("low", t("한도 임박")),
+                 ("exhausted", t("한도 소진")), ("login", t("로그인 필요")), ("error", t("오류")))
+        for index, (mood, text) in enumerate(moods):
+            button = buttons[mood] = Gtk.Button(label=text, sensitive=bool(character))
+            button.get_style_context().add_class("state")
+            button.connect("clicked", lambda _button, mood=mood: pick(mood))
+            grid.attach(button, index % 3, index // 3, 1, 1)
+        side.pack_start(grid, False, False, 0)
+        box.pack_start(side, True, True, 0)
+        pick(self.bubble.mood)
         return box
+
+    def character_card(self, manager, name, character, current):
+        card = Gtk.EventBox()
+        card.get_style_context().add_class("card")
+        if name == current:
+            card.get_style_context().add_class("active")
+        overlay = Gtk.Overlay()
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin=8)
+        thumb = Gtk.Box()
+        thumb.get_style_context().add_class("thumb")
+        thumb.set_size_request(-1, 62)
+        thumb.pack_start(self.thumbnail(character, 52), True, True, 0)
+        body.pack_start(thumb, False, False, 0)
+        body.pack_start(label(character["name"] if character else t("오브"), "card-name", xalign=0.5), False, False, 0)
+        body.pack_start(self.kind_badge(character), False, False, 0)
+        overlay.add(body)
+        if name == current:
+            using = label(t("사용 중"), "use")
+            using.set_halign(Gtk.Align.START)
+            using.set_valign(Gtk.Align.START)
+            using.set_margin_start(6)
+            using.set_margin_top(6)
+            overlay.add_overlay(using)
+        if character:
+            delete = Gtk.Button(label="🗑", relief=Gtk.ReliefStyle.NONE, halign=Gtk.Align.END, valign=Gtk.Align.START, tooltip_text=t("삭제"))
+            delete.get_style_context().add_class("flat")
+            delete.connect("clicked", lambda *_args: self.remove_character(manager, name))
+            overlay.add_overlay(delete)
+        card.add(overlay)
+        card.connect("button-release-event", lambda *_args: name != current and self.change("character", name))
+        return card
+
+    def thumbnail(self, character, size):
+        scale = self.bubble.get_scale_factor()
+        try:
+            pixbuf = (thumbnail_pixbuf(character, size * scale) if character
+                      else GdkPixbuf.Pixbuf.new_from_file_at_size(str(ASSET_DIR / "orb.png"), size * scale, size * scale))
+        except GLib.Error as error:
+            broken = label("?", "warning", xalign=0.5)
+            broken.set_tooltip_text(str(error))
+            return broken
+        return Gtk.Image.new_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None))
+
+    def drop_card(self, manager):
+        card = Gtk.EventBox()
+        for name in ("card", "drop"):
+            card.get_style_context().add_class(name)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER, margin=8)
+        body.pack_start(label("+", "plus", xalign=0.5), False, False, 0)
+        body.pack_start(label(t("zip 끌어 놓기"), "muted", "small", xalign=0.5), False, False, 0)
+        card.add(body)
+        card.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+        # 끌어 놓기 처리 중에 대화상자를 띄우면 끌기가 끝나지 않아서 한 박자 뒤에 가져온다.
+        card.connect("drag-data-received", lambda _card, _context, _x, _y, data, _info, _time:
+                     GLib.idle_add(lambda: self.import_uris(manager, data.get_uris()) or False))
+        card.connect("button-release-event", lambda *_args: self.import_character(manager))
+        return card
+
+    def open_character_folder(self, manager):
+        characters.CHARACTERS_DIR.mkdir(parents=True, exist_ok=True)
+        Gtk.show_uri_on_window(manager, characters.CHARACTERS_DIR.as_uri(), Gtk.get_current_event_time())
 
     def import_character(self, manager):
         dialog = Gtk.FileChooserDialog(title=t("캐릭터 zip 가져오기"), transient_for=manager, action=Gtk.FileChooserAction.OPEN)
@@ -1612,16 +1881,30 @@ class App:
         dialog.add_filter(zips)
         answer, path = dialog.run(), dialog.get_filename()
         dialog.destroy()
-        if answer != Gtk.ResponseType.OK or not path:
-            return
-        try:
-            # shortcut: 메인 스레드에서 푼다. 최대 160MB 라 잠깐 멈출 수 있고, 느리다는 말이 나오면 스레드로 옮긴다.
-            name = characters.import_zip(path)
-        except (ValueError, OSError) as error:
-            self.show_error(manager, t("캐릭터를 가져오지 못했습니다"), str(error))
-            return
-        self.change("character", name)
-        self.open_settings()
+        if answer == Gtk.ResponseType.OK and path:
+            self.import_paths(manager, [path])
+
+    def import_uris(self, manager, uris):
+        paths, errors = [], []
+        for uri in uris or ():
+            try:
+                paths.append(GLib.filename_from_uri(uri)[0])
+            except GLib.Error as error:
+                errors.append(f"{uri}: {error.message}")
+        self.import_paths(manager, paths, errors)
+
+    def import_paths(self, manager, paths, errors=None):
+        errors, imported = list(errors or ()), None
+        for path in paths:
+            try:
+                # shortcut: 메인 스레드에서 푼다. 최대 160MB 라 잠깐 멈출 수 있고, 느리다는 말이 나오면 스레드로 옮긴다.
+                imported = characters.import_zip(path)
+            except (ValueError, OSError) as error:
+                errors.append(f"{Path(path).name}: {error}")
+        if errors:
+            self.show_error(manager, t("캐릭터를 가져오지 못했습니다"), "\n".join(errors))
+        if imported:
+            self.change("character", imported)
 
     def remove_character(self, manager, name):
         dialog = Gtk.MessageDialog(transient_for=manager, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.OK_CANCEL,
@@ -1637,15 +1920,16 @@ class App:
         except (ValueError, OSError) as error:
             self.show_error(manager, t("캐릭터를 지우지 못했습니다"), str(error))
             return
-        self.change("character", characters.ORB)
-        self.open_settings()
+        if self.settings["character"] == name:
+            self.change("character", characters.ORB)
+        else:
+            self.open_settings()
 
     def show_error(self, parent, title, detail):
         dialog = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK, text=title)
         dialog.format_secondary_text(detail)
         dialog.run()
         dialog.destroy()
-
 
 def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
