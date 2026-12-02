@@ -128,6 +128,15 @@ struct FanView: View {
     }
 }
 
+/// widget.py 의 fan_values: (대표 한도 사용률, 이름표 아랫줄, 이미지 한도 사용률). 사용률이 없으면 아랫줄 자리에 상태를 쓴다.
+func fanValues(_ report: Report?) -> (Double?, String, Double?) {
+    guard let report else { return (nil, "···", nil) }
+    guard report.status == "ok", let top = report.headline else { return (nil, statusText(report), nil) }
+    let reset = countdown(top.reset_at, compact: true)
+    // 이름표가 64pt 라 영어는 "Weekly" 대신 "W" 로 줄인다.
+    return (top.used, top.weekly ? L("주간 \(reset)", "W \(reset)") : reset, report.image?.used)
+}
+
 /// 위에는 사용률과 남은 시간, 아래에는 에이전트 아이콘과 사용률 링.
 struct FanItem: View {
     let provider: String
@@ -136,28 +145,24 @@ struct FanItem: View {
     let selected: Bool
 
     var body: some View {
-        let report = account?.report
-        let top = report?.status == "ok" ? report?.headline : nil
+        let (used, line, image) = fanValues(account?.report)
         VStack(spacing: 6) {
-            VStack(spacing: 1) {
-                if let top {
-                    Text("\(Int(displayValue(top.used).rounded()))%" + (top.weekly ? L(" 주", " W") : ""))
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(usedColor(top.used)))
-                    Text(countdown(top.reset_at, compact: true)).font(.system(size: 10)).foregroundStyle(.secondary)
-                } else {
-                    Text(report.map(statusText) ?? "…").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
-                }
+            // 리눅스 이름표와 같다: 윗줄은 사용률(없으면 상태), 아랫줄은 초기화까지 남은 시간.
+            VStack(spacing: 2) {
+                Text(used.map { "\(Int(displayValue($0).rounded()))%" } ?? line).font(.system(size: 12.5, weight: .bold)).foregroundStyle(.white)
+                if used != nil { Text(line).font(.system(size: 10)).foregroundStyle(Color(white: 0.7)) }
             }
+            .lineLimit(1)
             .frame(width: FanModel.pill.width, height: FanModel.pill.height)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.12).opacity(0.92)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(selected ? 0.5 : 0.15)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.08).opacity(0.85)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(selected ? 0.5 : 0)))
             ZStack {
                 Circle().fill(Color(white: 0.12))
                 Circle().stroke(Color.white.opacity(0.18), lineWidth: 1.2)
-                Ring(used: top?.used, radius: FanModel.disc - 3, width: 3)
-                if let image = report?.image {
+                Ring(used: used, radius: FanModel.disc - 3, width: 3)
+                if let image {
                     // Codex 이미지 한도. 아이콘에 닿지 않게 안쪽에 얇게 그린다.
-                    Ring(used: image.used, radius: FanModel.disc - 8, width: 2)
+                    Ring(used: image, radius: FanModel.disc - 8, width: 2)
                 }
                 if let icon = asset("\(providerIcons[provider]!).svg") {
                     Image(nsImage: icon).resizable().frame(width: 20, height: 20)
