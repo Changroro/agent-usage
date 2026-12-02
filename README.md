@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-A floating desktop widget for Linux that shows how much of your AI coding agent quotas you have used. It reads each agent's own local sign-in, so no proxy is needed.
+A floating desktop widget for Linux and macOS that shows how much of your AI coding agent quotas you have used. It reads each agent's own local sign-in, so no proxy is needed.
 
 **Supported agents: Codex, Claude and Antigravity only.**
 
@@ -43,6 +43,8 @@ A floating desktop widget for Linux that shows how much of your AI coding agent 
 
 ## Installation
 
+### Linux
+
 Tested on Ubuntu 24.04 with GNOME on X11.
 
 ```bash
@@ -53,16 +55,29 @@ This installs the system packages it needs (asks for your sudo password if any a
 
 Then sign in to the agents you use with their own CLI (`codex login`, `claude`, `agy`) and run `agent-usage`. Turn on *Start on login* in the settings to keep it running.
 
-### macOS (experimental)
+### macOS
 
-A native Swift version of the floating orb lives in `macos/`. It runs the same Python core through `uv` (`python -m agent_usage.cli`), so it needs Xcode (or the Command Line Tools) and `uv`.
+For Apple Silicon on macOS 14 or later (tested on macOS 27). The app is a native Swift floating orb, and usage is fetched by the same Python core as on Linux, run through [uv](https://docs.astral.sh/uv/). uv downloads Python by itself.
+
+1. Install uv: `brew install uv`
+2. Download `agent-usage-macos-arm64.zip` from the [latest release](https://github.com/Changroro/agent-usage/releases/latest), unzip it and move `Agent Usage.app` to `Applications`.
+3. The app is not signed by a registered developer, so macOS blocks the first launch. Try to open it once, then click *Open Anyway* in *System Settings → Privacy & Security*. Or run `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` in Terminal before opening it.
+4. Sign in to the agents you use (`codex login`, Claude Code, `agy`). Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist.
+
+To build from source you need Xcode (or the Command Line Tools) and uv.
 
 ```bash
-macos/build.sh                       # builds macos/build/Agent Usage.app
-open "macos/build/Agent Usage.app"   # add --args --open to open the panel right away
+macos/build.sh                       # builds macos/build/Agent Usage.app (ad-hoc signed)
+open "macos/build/Agent Usage.app"   # add --args --open to open the fan and the panel right away
 ```
 
-On macOS, Claude credentials are read from the Keychain item `Claude Code-credentials`, like Claude Code itself, and from `~/.claude/.credentials.json` only when that item does not exist. The settings window (right-click the orb, or the gear in the panel) has the same tabs as on Linux, including characters (see [docs/characters.md](docs/characters.md)), size, opacity and start on login. Notifications, menu bar icons and adding Antigravity accounts are Linux only for now.
+Characters, the settings window (right-click the orb, or the gear in the panel), size, opacity and start on login work on macOS too. Not on macOS yet:
+
+- Desktop notifications
+- Menu bar icons
+- *Show all* in the right-click menu
+- Adding Antigravity accounts (the macOS Keychain cannot be split per account)
+- Adding or re-signing Claude accounts needs the `claude` CLI installed
 
 ## Usage
 
@@ -81,7 +96,7 @@ On macOS, Claude credentials are read from the Keychain item `Claude Code-creden
 | Agent | Accounts | Usage |
 |---|---|---|
 | Codex | `~/.codex`, accounts added here (`CODEX_HOME`) | `wham/usage`, reset credit API, image limit headers |
-| Claude | `~/.claude`, accounts added here (`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
+| Claude | `~/.claude` (the Keychain on macOS), accounts added here (`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
 | Antigravity | the system keyring account, accounts added here (separate `HOME`, file token storage) | `agy -p /usage` |
 
 Tokens are only sent to each agent's own API. The widget never refreshes tokens itself and leaves that to each CLI. Added accounts and the bubble position are stored in `~/.config/agent-usage/`.

@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-AI 코딩 에이전트의 사용량을 화면에 떠 있는 동그라미로 보여 주는 리눅스 위젯입니다. 각 에이전트의 로컬 로그인 정보를 바로 읽어서 프록시가 필요 없습니다.
+AI 코딩 에이전트의 사용량을 화면에 떠 있는 동그라미로 보여 주는 리눅스·macOS 위젯입니다. 각 에이전트의 로컬 로그인 정보를 바로 읽어서 프록시가 필요 없습니다.
 
 **지원 에이전트: 현재 Codex, Claude, Antigravity만 지원합니다.**
 
@@ -43,6 +43,8 @@ AI 코딩 에이전트의 사용량을 화면에 떠 있는 동그라미로 보�
 
 ## 설치
 
+### 리눅스
+
 Ubuntu 24.04 GNOME X11에서 확인했습니다.
 
 ```bash
@@ -53,16 +55,29 @@ curl -fsSL https://raw.githubusercontent.com/Changroro/agent-usage/main/install.
 
 그다음 쓰는 에이전트에 각 CLI로 로그인하고(`codex login`, `claude`, `agy`) `agent-usage`를 실행합니다. 계속 켜 두려면 설정에서 *로그인 시 자동 실행*을 켭니다.
 
-### macOS (실험)
+### macOS
 
-`macos/`에 떠 있는 동그라미의 Swift 버전이 있습니다. 같은 Python 코어를 `uv`로 실행하므로(`python -m agent_usage.cli`) Xcode(또는 Command Line Tools)와 `uv`가 필요합니다.
+Apple Silicon, macOS 14 이상용입니다(macOS 27에서 확인). 앱은 Swift로 만든 떠 있는 동그라미이고, 사용량 조회는 리눅스와 같은 Python 코어를 [uv](https://docs.astral.sh/uv/)로 실행합니다. Python은 uv가 알아서 받습니다.
+
+1. uv를 설치합니다: `brew install uv`
+2. [최신 릴리스](https://github.com/Changroro/agent-usage/releases/latest)에서 `agent-usage-macos-arm64.zip`을 받아 풀고, `Agent Usage.app`을 `응용 프로그램` 폴더로 옮깁니다.
+3. 개발자 서명이 없는 앱이라 처음 열면 macOS가 막습니다. 한 번 열어 본 뒤 *시스템 설정 → 개인정보 보호 및 보안*에서 *그래도 열기*를 누릅니다. 터미널에서는 `xattr -dr com.apple.quarantine "/Applications/Agent Usage.app"` 뒤에 열어도 됩니다.
+4. 쓰는 에이전트에 로그인해 둡니다(`codex login`, Claude Code, `agy`). Claude 자격증명은 Claude Code처럼 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다.
+
+소스에서 빌드하려면 Xcode(또는 Command Line Tools)와 uv가 필요합니다.
 
 ```bash
-macos/build.sh                       # macos/build/Agent Usage.app 생성
-open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 패널도 바로 열림
+macos/build.sh                       # macos/build/Agent Usage.app 생성(ad-hoc 서명)
+open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 부채꼴과 패널도 바로 열림
 ```
 
-맥에서는 Claude Code처럼 Claude 자격증명을 키체인 항목 `Claude Code-credentials`에서 읽고, 그 항목이 없을 때만 `~/.claude/.credentials.json`을 읽습니다. 설정 창(동그라미 오른쪽 클릭, 또는 패널의 톱니바퀴)은 리눅스와 같은 탭으로 캐릭터([docs/characters.md](docs/characters.md)), 크기, 투명도, 로그인 시 자동 실행을 바꿉니다. 알림, 상단바 아이콘, Antigravity 계정 추가는 아직 리눅스에서만 됩니다.
+캐릭터, 설정 창(동그라미 오른쪽 클릭 또는 패널의 톱니바퀴), 크기·투명도, 로그인 시 자동 실행은 맥에서도 됩니다. 맥에서 아직 안 되는 것:
+
+- 데스크톱 알림
+- 상단바 아이콘
+- 오른쪽 클릭 메뉴의 *전체 보기*
+- Antigravity 계정 추가(맥 키체인은 계정별로 나눌 수 없음)
+- Claude 계정 추가·다시 로그인은 `claude` CLI가 설치돼 있을 때만 됨
 
 ## 사용법
 
@@ -81,7 +96,7 @@ open "macos/build/Agent Usage.app"   # --args --open 을 붙이면 패널도 바
 | 에이전트 | 계정 | 사용량 |
 |---|---|---|
 | Codex | `~/.codex`, 여기서 추가한 계정(`CODEX_HOME`) | `wham/usage`, 리셋권 API, 이미지 한도 헤더 |
-| Claude | `~/.claude`, 여기서 추가한 계정(`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
+| Claude | `~/.claude`(맥은 키체인), 여기서 추가한 계정(`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
 | Antigravity | 시스템 키링 계정, 여기서 추가한 계정(별도 `HOME`, 파일 토큰 저장) | `agy -p /usage` |
 
 토큰은 각 에이전트의 공식 API로만 보냅니다. 위젯은 토큰을 직접 갱신하지 않고 각 CLI에 맡깁니다. 추가한 계정과 동그라미 위치는 `~/.config/agent-usage/`에 저장됩니다.
