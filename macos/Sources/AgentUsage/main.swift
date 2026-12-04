@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// 테두리 없는 투명 창. 모든 데스크톱(Space)에 보이고, 눌러도 다른 앱의 포커스를 뺏지 않는다.
-final class FloatingPanel: NSPanel {
+class FloatingPanel: NSPanel {
     init(size: NSSize) {
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
@@ -16,6 +16,11 @@ final class FloatingPanel: NSPanel {
 
     // 로그인 코드 입력칸에 글자를 넣으려면 키 창이 될 수 있어야 한다.
     override var canBecomeKey: Bool { true }
+}
+
+// 투명한 600pt 캔버스는 화면 밖까지 뻗어야 가장자리에서도 아이콘과 오브 중심이 일치한다.
+final class FanPanel: FloatingPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// 오브 창의 마우스 처리. 조금 움직이면 끌기, 아니면 클릭이다. 안에 든 그림(OrbView, CharacterView)은 마우스를 받지 않는다.
@@ -32,14 +37,15 @@ final class DragView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        start = NSEvent.mouseLocation
-        origin = window?.frame.origin ?? .zero
+        guard let window else { return }
+        start = window.convertPoint(toScreen: event.locationInWindow)
+        origin = window.frame.origin
         dragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let start, let window else { return }
-        let now = NSEvent.mouseLocation
+        let now = window.convertPoint(toScreen: event.locationInWindow)
         if !dragging && abs(now.x - start.x) + abs(now.y - start.y) > 6 { dragging = true }
         if dragging {
             window.setFrameOrigin(NSPoint(x: origin.x + now.x - start.x, y: origin.y + now.y - start.y))
@@ -88,7 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         figure = OrbView(frame: drag.bounds)
         drag.addSubview(figure)
         drag.onClick = { [weak self] in self?.toggleFan() }
-        drag.onMove = { [weak self] in self?.follow() }
+        drag.onMove = { [weak self] in
+            guard let self else { return }
+            if fanModel.opened { layoutFan() } else if panel.isVisible { placePanel() }
+        }
         drag.onDrop = { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set([orb.frame.midX, orb.frame.midY], forKey: "orbCenter")
@@ -103,17 +112,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let half = FanModel.half
-        fan = FloatingPanel(size: NSSize(width: 2 * half, height: 2 * half))
+        fan = FanPanel(size: NSSize(width: 2 * half, height: 2 * half))
         fan.contentView = ClickHostingView(rootView: FanView(store: store, model: fanModel) { [weak self] provider, account in self?.pick(provider, account) })
 
-        panel = FloatingPanel(size: NSSize(width: 330, height: 200))
+        panel = FloatingPanel(size: NSSize(width: 440, height: 200))
         panel.level = .floating
-        let controller = ClickHostingController(rootView: PanelHost(store: store, model: fanModel, close: { [weak self] in self?.closePanel() },
+        let controller = ClickHostingController(rootView: PanelHost(store: store, model: fanModel,
                                                                     openSettings: { [weak self] in self?.openSettings() }))
         controller.sizingOptions = [.preferredContentSize]
         panel.contentViewController = controller
         NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in self?.placePanel() }
 
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if let self, panel.isVisible, event.window === panel, event.keyCode == 53 {
+                closePanel()
+                return nil
+            }
+            return event
+        }
         orb.orderFrontRegardless()
         store.onChange = { [weak self] in
             guard let self else { return }
@@ -122,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updateFigure()
             if openPanelOnLoad, let first = store.providers.first {
                 openPanelOnLoad = false
-                togglePanel(first)
+                openPanel(first)
             }
         }
         store.refresh()
@@ -186,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: L("새로고침", "Refresh"), action: #selector(refreshNow), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("전체 보기", "Show all"), action: #selector(showAllAgents), keyEquivalent: "").target = self
         let list = NSMenu()
         let current = store.payload?.characters.current ?? "orb"
         let choices = [("orb", L("오브", "Orb"))] + (store.payload?.characters.installed.map { ($0.id, $0.name) } ?? [])
@@ -304,13 +321,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func layoutFan() {
-        let area = orb.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
-        fanModel.layout(items: store.fanItems, center: orbCenter, area: area, orbSize: orb.frame.width)
-        follow()
+    var workArea: NSRect {
+        (NSScreen.screens.first { $0.frame.contains(orbCenter) } ?? orb.screen ?? NSScreen.main!).visibleFrame
     }
 
-    func follow() {
+    func layoutFan() {
+        let area = workArea
+        if fanModel.panelHeightLimit != area.height - 16 { fanModel.panelHeightLimit = area.height - 16 }
+        fanModel.layout(items: store.fanItems, center: orbCenter, area: area, orbSize: orb.frame.width)
         let half = FanModel.half
         fan.setFrameOrigin(NSPoint(x: orbCenter.x - half, y: orbCenter.y - half))
         placePanel()
@@ -320,17 +338,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func pick(_ provider: String, _ account: Account?) {
         if let account, account.id != store.selected(provider)?.id {
             store.select(account)
-            if fanModel.panelProvider == provider && panel.isVisible { return }
-        }
-        togglePanel(provider)
-    }
-
-    func togglePanel(_ provider: String) {
-        if fanModel.panelProvider == provider && panel.isVisible {
+        } else if panel.isVisible && fanModel.expanded == [provider] {
             closePanel()
             return
         }
-        fanModel.panelProvider = provider
+        openPanel(provider)
+    }
+
+    func openPanel(_ provider: String) {
+        fanModel.expanded = [provider]
+        presentPanel()
+    }
+
+    @objc func showAllAgents() {
+        fanModel.expanded = Set(store.payload?.settings.agents ?? [])
+        presentPanel()
+    }
+
+    func presentPanel() {
         placePanel()
         panel.orderFrontRegardless()
     }
@@ -338,18 +363,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func closePanel() {
         store.closeLogin()
         panel.orderOut(nil)
-        fanModel.panelProvider = nil
+        fanModel.expanded = []
     }
 
-    /// 화면 가운데 쪽으로, 부채꼴 바깥에 붙인다. 위쪽은 오브 위 부채꼴 높이에 맞추고 화면 안으로 끌어당긴다.
     func placePanel() {
-        guard let panel, let area = orb.screen?.visibleFrame else { return }
-        let size = panel.frame.size, center = orbCenter, reach = fanModel.reach
-        var x = center.x < area.midX ? center.x + reach : center.x - reach - size.width
-        var y = center.y + reach - size.height
-        x = min(max(x, area.minX), area.maxX - size.width)
-        y = min(max(y, area.minY), area.maxY - size.height)
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        guard let panel else { return }
+        panel.setFrameOrigin(FanModel.panelOrigin(anchor: fanModel.anchor(orb: orb.frame), size: panel.frame.size, area: workArea))
     }
 }
 

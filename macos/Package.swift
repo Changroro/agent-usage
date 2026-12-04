@@ -5,6 +5,7 @@ let package = Package(
     name: "AgentUsage",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "AgentUsage", path: "Sources/AgentUsage")
+        .executableTarget(name: "AgentUsage", path: "Sources/AgentUsage"),
+        .testTarget(name: "AgentUsageTests", dependencies: ["AgentUsage"])
     ]
 )

@@ -95,7 +95,6 @@ Not available on macOS:
 
 - Desktop notifications
 - Top bar icon
-- *Show all* in the right-click menu
 - Adding Antigravity accounts (the macOS Keychain cannot be split per account)
 - Adding or re-signing Claude accounts without the `claude` CLI
 

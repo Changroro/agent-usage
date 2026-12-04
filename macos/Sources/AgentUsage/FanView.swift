@@ -20,12 +20,28 @@ final class FanModel: ObservableObject {
     @Published var items: [Entry] = []
     @Published var radius: CGFloat = 80
     @Published var opened = false
-    @Published var panelProvider: String?
+    @Published var expanded: Set<String> = []
+    @Published var panelHeightLimit: CGFloat = 600
     private var generation = 0
 
     static var above: CGFloat { disc + pill.height + 6 }
-    /// 오브 중심에서 부채꼴 가장 바깥까지. 상세 패널을 이만큼 떨어뜨린다.
-    var reach: CGFloat { radius + Self.disc + 20 }
+    func anchor(orb: NSRect) -> NSRect {
+        guard opened else { return orb }
+        return items.reduce(orb) { bounds, item in
+            let x = orb.midX + radius * cos(item.angle)
+            let y = orb.midY + radius * sin(item.angle)
+            return bounds.union(NSRect(x: x - Self.pill.width / 2, y: y - Self.disc,
+                                       width: Self.pill.width, height: Self.disc + Self.above))
+        }
+    }
+
+    static func panelOrigin(anchor: NSRect, size: NSSize, area: NSRect) -> NSPoint {
+        let left = anchor.minX - size.width - 8
+        let x = left >= area.minX ? left : anchor.maxX + 8
+        let y = anchor.midY < area.midY ? anchor.minY : anchor.maxY - size.height
+        return NSPoint(x: min(max(x, area.minX), area.maxX - size.width),
+                       y: min(max(y, area.minY + 8), area.maxY - size.height - 8))
+    }
 
     func layout(items fan: [(provider: String, account: Account?, number: Int?)], center: NSPoint, area: NSRect, orbSize: CGFloat) {
         let (radius, angles) = Self.layout(center: center, area: area, count: fan.count, start: (orbSize / 2 + Self.gap).rounded())
@@ -117,7 +133,7 @@ struct FanView: View {
                 // 계정 정보는 매번 새로 받은 값으로 그린다. 배치(item)는 열 때만 다시 계산된다.
                 let account = store.payload?.accounts.first { $0.provider == item.provider && $0.id == item.account?.id }
                 FanItem(provider: item.provider, account: account, number: item.number,
-                        selected: model.panelProvider == item.provider && (item.number == nil || store.selected(item.provider)?.id == account?.id))
+                        selected: model.expanded.contains(item.provider) && (item.number == nil || store.selected(item.provider)?.id == account?.id))
                     .onTapGesture { onPick(item.provider, account) }
                     .position(x: FanModel.half + distance * cos(item.angle), y: FanModel.half - distance * sin(item.angle) - (FanModel.pill.height + 6) / 2)
                     .opacity(model.opened ? 1 : 0)
