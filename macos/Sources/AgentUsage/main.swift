@@ -251,8 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 importZips: { [weak self] urls in self?.importZips(urls) },
                 pickZip: { [weak self] in self?.importCharacter() },
                 removeCharacter: { [weak self] id in self?.removeCharacter(id) },
-                openFolder: { [weak self] in self?.openCharacterFolder() },
-                addAccount: { [weak self] provider in self?.addAccount(provider) })
+                openFolder: { [weak self] in self?.openCharacterFolder() })
             window.contentView = NSHostingView(rootView: SettingsView(store: store, model: settingsModel, actions: actions))
             window.center()
             settingsWindow = window
@@ -260,14 +259,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.title = L("agent-usage 설정", "agent-usage settings")
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    /// 로그인 진행 상황은 그 에이전트의 상세 패널에 보인다.
-    func addAccount(_ provider: String) {
-        store.startLogin(provider, account: nil)
-        fanModel.panelProvider = provider
-        placePanel()
-        panel.orderFrontRegardless()
     }
 
     /// 설정의 크기·투명도·항상 위를 오브 창에 반영한다. 크기는 가운데를 기준으로 바꾸고 화면 안에 둔다.

@@ -1,6 +1,7 @@
 """macOS 앱(Swift)이 실행하는 JSON 입구. GTK 없이 사용량 조회, 계정 선택, 리셋권 사용, 로그인을 한다.
 
 python -m agent_usage.cli usage [--force]       사용량을 한 줄 JSON 으로 출력
+python -m agent_usage.cli remove-account PROVIDER ID  설정에서 계정 삭제
 python -m agent_usage.cli select PROVIDER ID     부채꼴·패널에 보여 줄 계정 선택
 python -m agent_usage.cli consume ID CREDIT      Codex 리셋권 1회 사용 (실제로 사용량을 쓴다)
 python -m agent_usage.cli setting NAME JSON         설정 한 개 저장 (accounts.json 의 settings, 리눅스와 같은 키)
@@ -12,10 +13,13 @@ python -m agent_usage.cli login PROVIDER [--account ID] [--label NAME]
 """
 import argparse
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime
 
 from . import accounts, cache, characters, i18n, providers
@@ -42,7 +46,7 @@ def load():
 
 
 def find(state, account_id, provider=None):
-    found = next((account for account in accounts.list_accounts(state)
+    found = next((account for account in accounts.list_accounts(state, include_duplicates=True)
                   if account["id"] == account_id and (provider is None or account["provider"] == provider)), None)
     if found is None:
         raise ValueError(f"unknown account: {provider or ''} {account_id}")
@@ -54,8 +58,9 @@ def usage(force):
     settings = accounts.settings(state)
     interval = settings["refresh_minutes"] * 60
     reports, backoff, sent = cache.load()
-    found = accounts.list_accounts(state)
-    keys = [(account["provider"], account["id"]) for account in found]
+    found = accounts.list_accounts(state, include_duplicates=True)
+    unique = [account for account in found if "duplicate_of" not in account]
+    keys = [(account["provider"], account["id"]) for account in unique]
     now = time.time()
 
     def polite(pair):
@@ -64,14 +69,22 @@ def usage(force):
         return report
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        fresh = dict(zip(keys, pool.map(polite, zip(keys, found))))
+        fresh = dict(zip(keys, pool.map(polite, zip(keys, unique))))
     cache.save(fresh, backoff, sent)
     rows = []
-    for key, account in zip(keys, found):
-        report = fresh[key]
-        rows.append({**account, "report": {**report, "headline": providers.headline(report) if report["status"] == "ok" else None}})
+    for account in found:
+        report = fresh[account["provider"], account.get("duplicate_of", account["id"])]
+        registered = account.get("registered") or report["status"] == "ok"
+        if not registered:
+            try:
+                registered = accounts.has_credentials(account)
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
+                registered = False
+        headline = providers.headline(report) if report["status"] == "ok" else None
+        rows.append({**account, "registered": bool(registered), "report": {**report, "headline": headline}})
+    active = [row for row in rows if row["registered"] and "duplicate_of" not in row]
     emit({"accounts": rows, "selected": state["selected"], "language": i18n.LANGUAGE,
-          "settings": settings, **character_payload(state, settings, found, fresh)})
+          "settings": settings, **character_payload(state, settings, active, fresh)})
 
 
 def visible_accounts(state, settings, found):
@@ -160,16 +173,26 @@ def consume(account_id, credit_id):
 
 def login(provider, account_id, label):
     state = load()
-    session = accounts.relogin(find(state, account_id, provider)) if account_id else accounts.add_account(state, provider, label)
+    if account_id == "system":
+        account = next(item for item in accounts.system_accounts() if item["provider"] == provider)
+        session = accounts.relogin(account)
+    elif account_id:
+        session = accounts.relogin(find(state, account_id, provider))
+    else:
+        session = accounts.add_account(provider, label)
 
     def forward_codes():
-        for line in sys.stdin:
-            if line.strip():
-                session.send_code(line.strip())
+        with os.fdopen(os.dup(sys.stdin.fileno())) as input_stream:
+            for line in input_stream:
+                if line.strip() and session.process.poll() is None:
+                    session.send_code(line.strip())
+        if session.process.poll() is None:
+            session.cancel()
 
     threading.Thread(target=forward_codes, daemon=True).start()
     session.read(lambda: emit({"url": session.url}))
-    done, message = session.result()
+    with accounts.state_lock():
+        done, message = session.result(load())
     emit({"done": done, "message": message})
 
 
@@ -177,6 +200,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="agent_usage.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("usage").add_argument("--force", action="store_true")
+    command = commands.add_parser("remove-account")
+    command.add_argument("provider", choices=accounts.PROVIDERS)
+    command.add_argument("account")
     command = commands.add_parser("select")
     command.add_argument("provider", choices=accounts.PROVIDERS)
     command.add_argument("account")
@@ -195,18 +221,22 @@ def main(argv=None):
     command.add_argument("--label", default="")
     args = parser.parse_args(argv)
     try:
-        if args.command == "usage":
-            usage(args.force)
-        elif args.command == "select":
-            select(args.provider, args.account)
-        elif args.command == "character":
-            {"set": set_character, "import": import_character, "remove": remove_character}[args.action](args.value)
-        elif args.command == "setting":
-            set_setting(args.name, args.value)
-        elif args.command == "consume":
-            consume(args.account, args.credit)
-        else:
-            login(args.provider, args.account, args.label)
+        with accounts.state_lock() if args.command in ("select", "setting", "character", "remove-account") else nullcontext():
+            if args.command == "usage":
+                usage(args.force)
+            elif args.command == "remove-account":
+                accounts.remove_account(load(), args.account, args.provider)
+                emit({"ok": True})
+            elif args.command == "select":
+                select(args.provider, args.account)
+            elif args.command == "character":
+                {"set": set_character, "import": import_character, "remove": remove_character}[args.action](args.value)
+            elif args.command == "setting":
+                set_setting(args.name, args.value)
+            elif args.command == "consume":
+                consume(args.account, args.credit)
+            else:
+                login(args.provider, args.account, args.label)
     except Exception as error:
         emit({"error": str(error)})
         return 1

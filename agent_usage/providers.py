@@ -232,6 +232,14 @@ def claude_keychain_service(config_dir):
     return "Claude Code-credentials" + (f"-{hashlib.sha256(str(config_dir).encode()).hexdigest()[:8]}" if config_dir else "")
 
 
+def remove_claude_keychain(config_dir):
+    if sys.platform == "darwin":
+        result = subprocess.run(["security", "delete-generic-password", "-a", os.environ.get("USER") or getpass.getuser(),
+                                 "-s", claude_keychain_service(config_dir)], capture_output=True, timeout=10)
+        if result.returncode not in (0, 44):
+            raise RuntimeError(t("키체인 항목을 지우지 못했습니다: {v0}", v0=result.returncode))
+
+
 def claude_oauth(config_dir):
     if sys.platform == "darwin":
         # Claude Code 는 맥에서 키체인을 먼저 읽고, 항목이 없을 때(종료 코드 44)만 파일을 쓴다.

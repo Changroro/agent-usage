@@ -1,9 +1,11 @@
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import re
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import providers
@@ -38,6 +40,14 @@ def save_state(state):
     temporary.replace(STATE_PATH)
 
 
+@contextmanager
+def state_lock():
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    with (CONFIG_DIR / ".accounts.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def system_accounts():
     codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
     yield {"provider": "codex", "id": "system", "label": None, "home": str(codex_home), "source": "system"}
@@ -58,10 +68,12 @@ def account_email(account):
     return None
 
 
-def list_accounts(state):
-    seen = set()
+def list_accounts(state, *, include_duplicates=False):
+    seen = {}
     result = []
     for account in [*system_accounts(), *({**item, "source": "own"} for item in state["accounts"])]:
+        if account["source"] == "system" and account["provider"] in state.get("hidden_system", []):
+            continue
         email = account_email(account)
         if account["provider"] == "codex":
             try:
@@ -69,27 +81,51 @@ def list_accounts(state):
             except (OSError, KeyError, ValueError, IndexError):
                 key = ("codex", account["id"])
             if key in seen:
-                continue
-            seen.add(key)
+                if not include_duplicates:
+                    continue
+                account["duplicate_of"] = seen[key]
+            else:
+                seen[key] = account["id"]
         fallback = t("시스템 기본값") if account["source"] == "system" else t("이름 없는 계정")
         result.append({**account, "label": account.get("label") or email or fallback, "email": email})
     return result
 
 
+def has_credentials(account):
+    home = account["home"]
+    try:
+        if account["provider"] == "codex":
+            providers.codex_headers(home)
+            return True
+        if account["provider"] == "claude":
+            return bool(providers.claude_oauth(home).get("accessToken"))
+    except providers.LoginExpired:
+        return False
+    return False
+
+
 class LoginSession:
     """로그인 CLI 를 터미널 없이 실행한다. CLI 가 직접 브라우저를 열고, 붙여 넣을 코드는 pty 로 넘긴다."""
 
-    def __init__(self, provider, home, label):
-        self.provider, self.label = provider, label
+    def __init__(self, account, new=False):
+        self.account = account
+        self.new = new
+        self.provider = account["provider"]
+        self.label = account["label"] or self.provider
         self.url = None
         self.cancelled = False
         self.lines = []
-        env = providers.LOGIN_ENV[provider](home) if home else {}
+        env = providers.LOGIN_ENV[self.provider](account["home"]) if account["home"] else {}
         # agy 는 stdin 이 파이프면 로그인을 거부해서 pty 를 stdin 으로 준다.
         self.master, slave = os.openpty()
-        self.process = subprocess.Popen(providers.LOGIN_COMMANDS[provider], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        env={**os.environ, **env}, text=True, errors="replace")
-        os.close(slave)
+        try:
+            self.process = subprocess.Popen(providers.LOGIN_COMMANDS[self.provider], stdin=slave, stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT, env={**os.environ, **env}, text=True, errors="replace")
+        except OSError:
+            os.close(self.master)
+            raise
+        finally:
+            os.close(slave)
 
     def read(self, on_change):
         for line in self.process.stdout:
@@ -99,6 +135,7 @@ class LoginSession:
             if self.url is None and (match := URL.search(line)):
                 self.url = match.group(0)
                 on_change()
+        self.process.stdout.close()
         self.process.wait()
         os.close(self.master)
 
@@ -109,27 +146,51 @@ class LoginSession:
         self.cancelled = True
         self.process.terminate()
 
-    def result(self):
-        return self.process.returncode == 0 or self.cancelled, self.lines[-1] if self.lines else ""
+    def result(self, state):
+        account = self.account
+        saved = False
+        updated = dict(state)
+        try:
+            if self.cancelled or self.process.returncode != 0:
+                return False, self.lines[-1] if self.lines else ""
+            if self.provider == "antigravity":
+                providers.fetch_antigravity(account)
+            elif not has_credentials(account):
+                return False, t("로그인 필요")
+            if self.new:
+                updated["accounts"] = [*state["accounts"], {**account, "registered": True}]
+            elif account["id"] == "system":
+                updated["hidden_system"] = [provider for provider in state.get("hidden_system", []) if provider != self.provider]
+            else:
+                if not any(item["id"] == account["id"] for item in state["accounts"]):
+                    raise ValueError(f"unknown account: {account['id']}")
+                updated["accounts"] = [{**item, "registered": True} if item["id"] == account["id"] else item for item in state["accounts"]]
+            save_state(updated)
+            state.update(updated)
+            saved = True
+            return True, ""
+        except Exception as error:
+            return False, str(error)
+        finally:
+            if self.new and not saved:
+                delete_home(account)
 
 
-def start_login(provider, home, label):
-    return LoginSession(provider, home, label)
-
-
-def add_account(state, provider, label):
+def add_account(provider, label):
     if provider not in PROVIDERS:
         raise ValueError(provider)
     account_id = str(uuid.uuid4())
     home = CONFIG_DIR / "homes" / provider / account_id
     home.mkdir(parents=True, mode=0o700)
-    state["accounts"].append({"provider": provider, "id": account_id, "label": label or None, "home": str(home)})
-    save_state(state)
-    return start_login(provider, home, label or provider)
+    try:
+        return LoginSession({"provider": provider, "id": account_id, "label": label or None, "home": str(home)}, new=True)
+    except OSError:
+        home.rmdir()
+        raise
 
 
 def relogin(account):
-    return start_login(account["provider"], account["home"], account["label"])
+    return LoginSession(account)
 
 
 def rename_account(state, account_id, label):
@@ -139,11 +200,34 @@ def rename_account(state, account_id, label):
     save_state(state)
 
 
-def remove_account(state, account_id):
-    item = next(item for item in state["accounts"] if item["id"] == account_id)
+def delete_home(item):
     home = Path(item["home"])
-    if home.parent.parent != CONFIG_DIR / "homes":
+    target = CONFIG_DIR.resolve() / "homes" / item["provider"] / item["id"]
+    if (item["provider"] not in PROVIDERS or item["id"] in ("", ".", "..", "system")
+            or Path(item["id"]).name != item["id"]
+            or home.resolve() != target):
         raise RuntimeError(t("이 위젯이 만든 계정만 지울 수 있습니다."))
-    state["accounts"].remove(item)
+    if item["provider"] == "claude":
+        providers.remove_claude_keychain(str(home))
+    if target.exists():
+        shutil.rmtree(target)
+
+
+def remove_account(state, account_id, provider=None):
+    if account_id == "system":
+        if provider not in PROVIDERS:
+            raise ValueError(provider)
+        hidden = state.setdefault("hidden_system", [])
+        if provider not in hidden:
+            hidden.append(provider)
+    else:
+        item = next((item for item in state["accounts"] if item["id"] == account_id
+                     and (provider is None or provider == item["provider"])), None)
+        if item is None:
+            raise ValueError(f"unknown account: {account_id}")
+        provider = item["provider"]
+        delete_home(item)
+        state["accounts"].remove(item)
+    if state["selected"].get(provider) == account_id:
+        del state["selected"][provider]
     save_state(state)
-    shutil.rmtree(home)

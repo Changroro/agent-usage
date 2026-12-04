@@ -1422,8 +1422,8 @@ class App:
 
     def login_finished(self, session):
         self.logins.remove(session)
-        done, last = session.result()
-        self.error = None if done else t("{v0} 로그인 실패: {v1}", v0=NAMES[session.provider], v1=last)
+        done, last = session.result(self.state)
+        self.error = None if done or session.cancelled else t("{v0} 로그인 실패: {v1}", v0=NAMES[session.provider], v1=last)
         self.refresh(force=True)
         return False
 
@@ -1657,7 +1657,7 @@ class App:
 
     def add_account(self, manager, provider, name):
         manager.destroy()
-        self.login(lambda: accounts.add_account(self.state, provider, name))
+        self.login(lambda: accounts.add_account(provider, name))
 
     def remove_account(self, manager, account):
         dialog = Gtk.MessageDialog(transient_for=manager, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.OK_CANCEL,

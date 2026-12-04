@@ -10,7 +10,6 @@ struct SettingsActions {
     let pickZip: () -> Void
     let removeCharacter: (String) -> Void
     let openFolder: () -> Void
-    let addAccount: (String) -> Void
 }
 
 private enum Palette {
@@ -76,7 +75,7 @@ struct SettingsView: View {
                         case .general: GeneralTab(store: store, settings: settings)
                         case .character: CharacterTab(store: store, model: model, settings: settings, actions: actions)
                         case .usage: UsageTab(store: store, settings: settings)
-                        case .agents: AgentsTab(store: store, settings: settings, actions: actions)
+                        case .agents: AgentsTab(store: store, settings: settings)
                         }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
@@ -225,7 +224,9 @@ struct UsageTab: View {
 struct AgentsTab: View {
     @ObservedObject var store: Store
     let settings: Settings
-    let actions: SettingsActions
+    @State private var removing: Account?
+    @State private var error: String?
+    @State private var code = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -242,17 +243,71 @@ struct AgentsTab: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Palette.row))
-                HStack {
-                    Text(L("계정 \(store.accounts(provider).count)개", "\(store.accounts(provider).count) accounts")).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Spacer()
-                    // 맥 키체인은 HOME 으로 나눌 수 없어서 Antigravity 추가 계정은 리눅스에서만 된다.
-                    Button(L("계정 추가", "Add account")) { actions.addAccount(provider) }
-                        .controlSize(.small).disabled(provider == "antigravity")
-                        .help(provider == "antigravity" ? L("리눅스에서만 됩니다", "Linux only") : "")
+                let rows = store.payload?.accounts.filter { $0.provider == provider } ?? []
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L("등록 계정 \(store.accounts(provider).count)개", "Registered accounts: \(store.accounts(provider).count)"))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if !rows.contains(where: { $0.source == "system" && $0.registered }) {
+                            Button(L("시스템 계정 연결", "Connect system account")) { start(provider, "system") }
+                        }
+                        if provider != "antigravity" {
+                            Button(L("계정 추가", "Add account")) { start(provider) }
+                        }
+                    }
+                    ForEach(rows.filter { $0.registered || $0.source == "own" }) { account in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.label).lineLimit(1).truncationMode(.middle)
+                                if let email = account.email, email != account.label {
+                                    Text(email).lineLimit(1).truncationMode(.middle)
+                                }
+                                Text(detail(account)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(L("다시 로그인", "Sign in again")) { start(provider, account.id) }
+                            Button(L("삭제", "Delete")) { removing = account }
+                        }
+                    }
+                    if let login = store.login, login.provider == provider {
+                        LoginBlock(store: store, login: login, code: $code)
+                    }
                 }
-                .padding(.leading, 42).padding(.trailing, 12).padding(.bottom, 8)
+                .font(.system(size: 12)).controlSize(.small)
+                .padding(.leading, 12).padding(.trailing, 12).padding(.bottom, 6)
             }
+            if let error { Text(error).foregroundStyle(.orange) }
         }
+        .alert(L("이 계정을 삭제할까요?", "Remove this account?"),
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { account in
+            Button(L("취소", "Cancel"), role: .cancel) {}
+            Button(L("삭제", "Delete"), role: .destructive) {
+                error = nil
+                Backend.run(["remove-account", account.provider, account.id]) { result in
+                    if case .failure(let failure) = result { error = failure.localizedDescription }
+                    store.refresh()
+                }
+            }
+        } message: { account in
+            Text(account.label + "\n" + (account.source == "system"
+                ? L("이 앱에서 연결을 해제합니다. 터미널 로그인은 유지됩니다.", "Disconnects this app and keeps your terminal signed in.")
+                : L("앱에 저장한 이 계정의 로그인 정보를 삭제합니다.", "Deletes this account’s app-managed login data.")))
+        }
+    }
+
+    func start(_ provider: String, _ id: String? = nil) {
+        code = ""
+        store.startLogin(provider, accountID: id)
+    }
+
+    func detail(_ account: Account) -> String {
+        let source = account.source == "system" ? L("시스템 계정", "System account") : L("추가 계정", "Added account")
+        if account.duplicate_of != nil { return source + " · " + L("동일 계정", "Duplicate account") }
+        let status = account.registered
+            ? (account.report.status == "ok" ? L("연결됨", "Connected") : statusText(account.report))
+            : L("인증 미확인", "Sign-in unconfirmed")
+        return source + " · " + status
     }
 }
 

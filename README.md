@@ -44,7 +44,9 @@ Right-click the character → *Settings*, or the gear in the panel.
 | General | Language, start at login, top bar icon, refresh interval |
 | Character | Per-state preview, character cards (select, delete), zip import and drop, open folder, size, opacity, always on top |
 | Usage & alerts | Show used or remaining, show all accounts, alerts, threshold (also the near-limit threshold) |
-| Agents and accounts | Turn agents on or off, add, sign in again, rename and remove accounts |
+| Agents and accounts | Turn agents on or off, add, sign in again, remove accounts, rename accounts (Linux) |
+
+New accounts are saved after sign-in succeeds. On macOS, earlier unfinished entries can be retried or removed in Settings. They are excluded from the registered count and the fan. Removing a system account keeps the terminal CLI signed in.
 
 ![Character tab of the settings window](docs/screenshots/en/settings-character.png)
 

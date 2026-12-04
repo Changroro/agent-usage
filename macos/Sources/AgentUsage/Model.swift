@@ -58,6 +58,9 @@ struct Account: Decodable, Identifiable {
     let id: String
     let label: String
     let source: String
+    let email: String?
+    let duplicate_of: String?
+    let registered: Bool
     let report: Report
     var key: String { "\(provider)|\(id)" }
 }
@@ -206,7 +209,7 @@ final class Store: ObservableObject {
         return decoder
     }()
 
-    func accounts(_ provider: String) -> [Account] { payload?.accounts.filter { $0.provider == provider } ?? [] }
+    func accounts(_ provider: String) -> [Account] { payload?.accounts.filter { $0.provider == provider && $0.registered && $0.duplicate_of == nil } ?? [] }
 
     func selected(_ provider: String) -> Account? {
         let items = accounts(provider)
@@ -306,12 +309,12 @@ final class Store: ObservableObject {
     }
 
     /// 로그인 CLI 를 실행한다. 브라우저는 CLI 가 직접 연다. account 가 없으면 새 계정을 추가한다.
-    func startLogin(_ provider: String, account: Account?) {
-        login?.process?.terminate()
+    func startLogin(_ provider: String, accountID: String? = nil) {
+        closeLogin()
         let state = LoginState(provider: provider)
         login = state
         do {
-            let process = try Backend.process(["login", provider] + (account.map { ["--account", $0.id] } ?? []))
+            let process = try Backend.process(["login", provider] + (accountID.map { ["--account", $0] } ?? []))
             let out = Pipe(), input = Pipe()
             process.standardOutput = out
             process.standardInput = input
@@ -328,6 +331,7 @@ final class Store: ObservableObject {
                     buffer.removeSubrange(...newline)
                     guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
                     DispatchQueue.main.async {
+                        guard self.login === state else { return }
                         if let url = object["url"] as? String { state.url = URL(string: url) }
                         if let done = object["done"] as? Bool {
                             state.finished = done ? L("로그인 완료", "Logged in") : L("로그인 실패: ", "Login failed: ") + "\(object["message"] ?? "")"
@@ -348,7 +352,7 @@ final class Store: ObservableObject {
     }
 
     func closeLogin() {
-        if login?.finished == nil { login?.process?.terminate() }
+        try? login?.input?.fileHandleForWriting.close()
         login = nil
     }
 }

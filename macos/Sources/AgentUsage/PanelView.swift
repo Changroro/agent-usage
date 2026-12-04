@@ -109,11 +109,11 @@ struct PanelView: View {
     func actions(_ account: Account?) -> some View {
         HStack {
             if let account, account.report.status == "expired" || provider != "antigravity" {
-                Button(L("다시 로그인", "Log in again")) { store.startLogin(provider, account: account) }
+                Button(L("다시 로그인", "Log in again")) { store.startLogin(provider, accountID: account.id) }
             }
             // 맥 키체인은 HOME 으로 나눌 수 없어서 Antigravity 추가 계정은 리눅스에서만 된다.
             if provider != "antigravity" {
-                Button(L("계정 추가", "Add account")) { store.startLogin(provider, account: nil) }
+                Button(L("계정 추가", "Add account")) { store.startLogin(provider) }
             }
         }
         .controlSize(.small)
