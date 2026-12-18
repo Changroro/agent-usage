@@ -12,7 +12,7 @@ def check(reports, sent, threshold):
     for key, report in reports.items():
         if report.get("status") != "ok":
             continue
-        for window in [*report["windows"], *([report["image"]] if report.get("image") else [])]:
+        for window in report["windows"]:
             slot = (*key, window["label"])
             used, reset_at = window["used"], window.get("reset_at")
             old = sent.get(slot)

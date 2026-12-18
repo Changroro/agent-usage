@@ -31,7 +31,6 @@ ACCOUNTS = [
 ]
 REPORTS = {
     ("codex", "system"): {"status": "ok", "plan": "team", "windows": [window("5h", 64, 2.2), window("Weekly", 38, 110)],
-                          "image": window("Images · 24h", 21, 15),
                           "reset_credits": {"count": 3, "credits": [{"id": f"c{days}", "expires": NOW + timedelta(days=days, hours=4)} for days in (4, 7, 11)]}},
     ("codex", "work"): {"status": "ok", "plan": "plus", "windows": [window("5h", 12, 4.6), window("Weekly", 27, 70)],
                         "reset_credits": {"count": 0, "credits": []}},

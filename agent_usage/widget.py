@@ -719,7 +719,7 @@ class Fan(Gtk.Window):
             if appear <= 0:
                 continue
             context.push_group()
-            used, reset, image = self.app.fan_values(account)
+            used, reset = self.app.fan_values(account)
             key = (provider, account and account["id"])
             if used is not None:
                 tween = self.tweens.setdefault(key, Tween(used, lambda _value: self.queue_draw()))
@@ -740,16 +740,6 @@ class Fan(Gtk.Window):
             if used is not None:
                 context.arc(x, y, self.DISC - 3, -math.pi / 2, -math.pi / 2 + 2 * math.pi * display_value(used) / 100)
                 context.set_source_rgb(*used_color(used))
-                context.stroke()
-            if image is not None:
-                # Codex 이미지 한도. 아이콘(반지름 10)에 닿지 않게 안쪽에 얇게 그린다.
-                context.new_path()
-                context.set_line_width(2)
-                context.arc(x, y, self.DISC - 8, 0, 2 * math.pi)
-                context.set_source_rgba(1, 1, 1, 0.1)
-                context.stroke()
-                context.arc(x, y, self.DISC - 8, -math.pi / 2, -math.pi / 2 + 2 * math.pi * display_value(image) / 100)
-                context.set_source_rgb(*used_color(image))
                 context.stroke()
             context.save()
             context.translate(x - 10, y - 10)
@@ -1056,17 +1046,16 @@ class App:
             self.place()
 
     def fan_values(self, account):
-        """(헤드라인 사용률, 이름표 아랫줄, 이미지 한도 사용률)."""
+        """(헤드라인 사용률, 이름표 아랫줄)."""
         report = self.reports.get(self.key(account)) if account else None
         if report is None:
-            return None, "···", None
+            return None, "···"
         if report["status"] != "ok":
-            return None, status_text(report), None
+            return None, status_text(report)
         top = headline(report)
         reset = countdown(top["reset_at"], compact=True)
-        image = report["image"]["used"] if report.get("image") else None
         # 이름표는 64px 라 영어는 "Weekly" 대신 "W" 로 줄인다.
-        return top["used"], t("주간 {v0}", v0=reset) if weekly(top) else reset, image
+        return top["used"], t("주간 {v0}", v0=reset) if weekly(top) else reset
 
     def slide(self, opening):
         # 투명도와 위치를 함께 바꿔 동그라미(또는 상단바) 쪽에서 밀려 나오는 것처럼 보이게 한다.
@@ -1289,10 +1278,8 @@ class App:
             again.connect("clicked", lambda *_args: self.login(lambda: accounts.relogin(account)))
             card.pack_start(again, False, False, 0)
         else:
-            for window in [*report["windows"], *([report["image"]] if report.get("image") else [])]:
+            for window in report["windows"]:
                 card.pack_start(self.window_meter(window, (*self.key(account), window["label"])), False, False, 0)
-            if report.get("image_error"):
-                card.pack_start(label(t("이미지 한도: {v0}", v0=report["image_error"]), "muted", "small"), False, False, 0)
             if provider == "codex":
                 card.pack_start(self.reset_credits(account, report["reset_credits"]), False, False, 0)
         box.pack_start(card, False, False, 0)

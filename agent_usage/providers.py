@@ -14,7 +14,6 @@ from pathlib import Path
 from .i18n import t
 
 WHAM = "https://chatgpt.com/backend-api/wham"
-IMAGE_LIMIT_IDS = ("imagegen_premium", "image_gen")
 # keyring 이 막히면 agy 가 HOME 아래 파일에 토큰을 저장한다. 추가 계정을 시스템 계정과 분리하는 유일한 방법이다.
 NO_KEYRING = {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
 
@@ -126,27 +125,6 @@ def parse_reset_credits(payload):
     return {"count": count, "credits": sorted(available, key=lambda credit: (credit["expires"] is None, credit["expires"] or now()))}
 
 
-def parse_image_headers(headers):
-    if headers.get("x-codex-active-limit") not in IMAGE_LIMIT_IDS:
-        raise RuntimeError(t("이미지 한도 헤더가 없습니다."))
-    seconds = int(headers["x-codex-primary-window-minutes"]) * 60
-    return window(t("이미지") + " · " + window_label(seconds), float(headers["x-codex-primary-used-percent"]),
-                  from_epoch(headers.get("x-codex-primary-reset-at")), seconds)
-
-
-def codex_image_limit(headers):
-    # 빈 프롬프트는 서버가 400(한도 소진 시 429)으로 거절해 이미지를 만들지 않으면서 이미지 한도 헤더만 돌려준다.
-    request = urllib.request.Request(f"https://chatgpt.com/backend-api/codex/images/generations", data=b'{"prompt":""}', method="POST",
-                                     headers={"User-Agent": "agent-usage", "Content-Type": "application/json", **headers})
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            raise RuntimeError(t("이미지 한도 조회가 예상과 달리 성공했습니다: {v0}", v0=response.status))
-    except urllib.error.HTTPError as error:
-        if error.code not in (400, 429):
-            raise RuntimeError(f"HTTP {error.code}: images/generations") from error
-        return parse_image_headers(error.headers)
-
-
 def parse_codex_usage(usage):
     rate = usage.get("rate_limit")
     if not isinstance(rate, dict):
@@ -178,10 +156,6 @@ def fetch_codex(account):
     report["reset_credits"] = {"count": 0, "credits": []}
     if report.pop("reset_count"):
         report["reset_credits"] = parse_reset_credits(http_json(f"{WHAM}/rate-limit-reset-credits", headers)[0])
-    try:
-        report["image"] = codex_image_limit(headers)
-    except RuntimeError as error:
-        report["image_error"] = str(error)
     return report
 
 

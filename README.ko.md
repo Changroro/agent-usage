@@ -27,7 +27,7 @@ AI 코딩 에이전트(Codex, Claude, Antigravity)의 사용량을 바탕화면�
 
 | 에이전트 | 표시 항목 |
 |---|---|
-| Codex | 5시간·주간 한도, 모델별 추가 한도, 이미지 생성 24시간 한도, 리셋권(남은 장수·만료일·사용) |
+| Codex | 5시간·주간 한도, 모델별 추가 한도, 리셋권(남은 장수·만료일·사용) |
 | Claude | 5시간·주간 한도, 모델별 주간 한도 |
 | Antigravity | 모델 그룹별 5시간·주간 한도 |
 
@@ -113,13 +113,12 @@ macOS에서 지원하지 않는 기능:
 
 | 에이전트 | 계정 | 사용량 |
 |---|---|---|
-| Codex | `~/.codex`, 위젯에서 추가한 계정(`CODEX_HOME`) | `wham/usage`, 리셋권 API, 이미지 한도 헤더 |
+| Codex | `~/.codex`, 위젯에서 추가한 계정(`CODEX_HOME`) | `wham/usage`, 리셋권 API |
 | Claude | `~/.claude`(macOS는 키체인), 위젯에서 추가한 계정(`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
 | Antigravity | 시스템 키링 계정, 위젯에서 추가한 계정(별도 `HOME`, 파일 토큰 저장) | `agy -p /usage` |
 
 - 토큰은 각 에이전트의 공식 API로만 전송. 토큰 갱신은 각 CLI가 담당.
 - 계정, 설정, 캐릭터는 `~/.config/agent-usage/`에 저장.
-- 이미지 한도는 빈 프롬프트 이미지 요청의 거절 응답 헤더로 확인. 서버가 거절하므로 이미지는 생성되지 않음.
 
 ## 개발
 
