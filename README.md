@@ -27,7 +27,7 @@ A Linux and macOS desktop widget that shows the usage of AI coding agents (Codex
 
 | Agent | Shown |
 |---|---|
-| Codex | 5-hour and weekly limits, per-model limits, 24-hour image generation limit, reset credits (count, expiry, use) |
+| Codex | 5-hour and weekly limits, per-model limits, reset credits (count, expiry, use) |
 | Claude | 5-hour and weekly limits, per-model weekly limits |
 | Antigravity | 5-hour and weekly limits per model group |
 
@@ -113,13 +113,12 @@ Not available on macOS:
 
 | Agent | Accounts | Usage |
 |---|---|---|
-| Codex | `~/.codex`, accounts added in the widget (`CODEX_HOME`) | `wham/usage`, reset credit API, image limit headers |
+| Codex | `~/.codex`, accounts added in the widget (`CODEX_HOME`) | `wham/usage`, reset credit API |
 | Claude | `~/.claude` (Keychain on macOS), accounts added in the widget (`CLAUDE_CONFIG_DIR`) | `api/oauth/usage` |
 | Antigravity | System keyring account, accounts added in the widget (separate `HOME`, file token storage) | `agy -p /usage` |
 
 - Tokens are only sent to each agent's own API. Token refresh is left to each CLI.
 - Accounts, settings and characters are stored in `~/.config/agent-usage/`.
-- The image limit is read from the headers of a rejected image request with an empty prompt. The server rejects it, so no image is generated.
 
 ## Development
 

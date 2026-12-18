@@ -148,10 +148,6 @@ struct PanelHost: View {
                     .buttonStyle(.bordered)
             } else {
                 ForEach(report.windows, id: \.self) { WindowRow(window: $0) }
-                if let image = report.image { WindowRow(window: image) }
-                if let error = report.image_error {
-                    Text(L("이미지 한도: ", "Image limit: ") + error).font(.caption).foregroundStyle(.secondary)
-                }
                 if let credits = report.reset_credits {
                     let opened = openTickets.contains(account.key)
                     Button {

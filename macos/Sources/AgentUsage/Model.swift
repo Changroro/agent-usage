@@ -71,8 +71,6 @@ struct Report: Decodable {
     let plan: String?
     let windows: [UsageWindow]
     let headline: UsageWindow?
-    let image_error: String?
-    let image: UsageWindow?
     let reset_credits: Credits?
 }
 
